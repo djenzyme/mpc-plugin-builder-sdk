@@ -1,0 +1,2759 @@
+name: Build Syn Track
+
+# One-file setup: this workflow writes the whole Syn Track project (code, UI layout and the brushed
+# skin generator (Light silver / Dark gunmetal themes), which also paints the channel strips, logo, title and button names) into
+# plugins/Syn Track/ on the build server, then builds and validates it.
+# It works with the SDK unpacked at the top of the repo, or with the SDK zip anywhere in the repo.
+# To change the plugin later, edit the file contents below.
+
+# Runs when this file changes (each plugin's workflow holds its whole project, so a push that
+# changes another plugin does not rebuild this one), or from the Run workflow button.
+on:
+  push:
+    paths:
+      - ".github/workflows/build-syn-track.yml"
+  workflow_dispatch:   # lets you press "Run workflow" from the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unpack the SDK if the repo holds it as a zip
+        shell: python
+        run: |
+          import os, shutil, sys, zipfile
+          if os.path.isfile("tools/build.py"):
+              print("SDK is unpacked in the repo")
+              sys.exit(0)
+          for d, subdirs, names in os.walk('.'):
+              subdirs[:] = [s for s in subdirs if s != '.git']
+              for n in names:
+                  if not n.lower().endswith('.zip'):
+                      continue
+                  with zipfile.ZipFile(os.path.join(d, n)) as z:
+                      hit = [m for m in z.namelist() if m.endswith('tools/build.py') and '__MACOSX' not in m]
+                      if not hit:
+                          continue
+                      prefix = hit[0][:-len('tools/build.py')]
+                      z.extractall('_sdk')
+                  src = os.path.join('_sdk', prefix)
+                  for item in os.listdir(src):
+                      if not os.path.exists(item):
+                          shutil.move(os.path.join(src, item), item)
+                  print('SDK unpacked from', os.path.join(d, n))
+                  sys.exit(0)
+          sys.exit("No SDK found: put the MPC SDK (unpacked, or its zip) in the repo.")
+      - name: Write plugin files
+        run: |
+          set -e
+          mkdir -p "plugins/Syn Track"
+          cd "plugins/Syn Track"
+          mkdir -p "$(dirname "plugin.json")"
+          cat > "plugin.json" <<'STEOF'
+          {
+            "name": "Syn Track",
+            "manufacturer": "gltchsqnz",
+            "version": "1.0.0",
+            "format": "vst2",
+            "kind": "instrument",
+            "uid": "GSyT",
+            "numInputs": 0,
+            "numOutputs": 2,
+            "category": "Utility",
+            "file32": "VST/syn-track-arm32.so",
+            "file64": "VST/syn-track-arm64.so",
+            "description": "One source of an Elektron Syntakt (Main, Track 1-12, Analog FX, Del/Rev or Input) on its own MPC track, with fader, meter and mute; track sources follow Syn Host's pan. Needs Syn Host loaded in the same project: Syn Host owns the USB connection; the source drops out of Syn Host's mix.",
+            "author": "gltchsqnz",
+            "url": "",
+            "license": "GPL-3.0-or-later"
+          }
+          STEOF
+          mkdir -p "$(dirname "ui.json")"
+          cat > "ui.json" <<'STEOF'
+          {
+            "kit": "silver",
+            "qlinkGroups": "rows",
+            "style": {
+              "background": "ffc4c7cd",
+              "text": "ff16181b",
+              "muted": "ff3d4148"
+            },
+            "pages": [
+              {
+                "name": "TRACK",
+                "background": "st_track_bg.png",
+                "controls": [
+                  { "param": "Level", "widget": "knob" },
+                  { "param": "Source", "widget": "knob", "overlay": "menu" }
+                ]
+              }
+            ]
+          }
+          STEOF
+          mkdir -p "$(dirname "README.md")"
+          cat > "README.md" <<'STEOF'
+          # Syn Track (gltchsqnz, 1.0.0)
+
+          One source of an Elektron **Syntakt** on its own MPC track: Main, Track 1-12, Analog FX, Del/Rev
+          or the Syntakt's audio Input, with a fader, an LED meter with peak hold and mute. Use it to process
+          the Syntakt's tracks individually on the MPC (inserts, mixer, sends).
+
+          Syn Track is the companion of **Syn Host**, which owns the USB connection to the Syntakt. It is the
+          Syntakt version of Digi Track.
+
+          ## Use
+
+          1. Load **Syn Host** once in the project (it connects to the Syntakt and sets the Buffer).
+          2. On every MPC track that should carry one of the Syntakt's sources, load **Syn Track** as a plugin
+             program and pick the **Source**.
+          3. That source drops out of Syn Host's own mix automatically, so nothing plays twice.
+
+          **Pan**: the Syntakt sends its tracks mono, before its own pan. A track source is panned with Syn
+          Host's pan fader for that track (followed live), so the MPC track does not need re-panning; the
+          strip shows that pan (to change it, move the pan fader in Syn Host; the MPC track's own pan still
+          works on top). Main, Analog FX, Del/Rev and Input are stereo and pass through unchanged.
+
+          All Syn Tracks and Syn Host play in time with each other (the same latency, sample-aligned). The
+          status panel shows "Syntakt" while streaming, or "No Syn Host", "Searching", "In use".
+
+          ## Page
+
+          | Control | Meaning |
+          |---------|---------|
+          | Strip   | Titled with the chosen source: MUTE, fader (-60 to +6 dB, bottom = Off), LED meter with peak hold, value, the pan it follows |
+          | Source  | Off, Main, Track 1-12, Analog FX, Del/Rev, Input (double-tap for the list) |
+          | Theme   | Light (brushed silver) or Dark (brushed gunmetal). Screen only |
+
+          Q-Links: Level and Source.
+
+          ## Changes
+
+          - 1.0.0: First version (from Digi Track 1.0.4), with the pan followed from Syn Host.
+
+          ## Licence
+
+          GPL-3.0-or-later (protocol knowledge from Overwitch, GPL-3.0). The SDK framework is MIT (inMusic).
+
+          Full licence text in `LICENSE.txt`, with the Overwitch credit, the MIT notice of the MPC Plugin SDK
+          framework (inMusic) built into the plugin, the font credit and trademark notices. The complete
+          source code comes with every copy of the plugin; if yours did not include it, ask gltchsqnz.
+          STEOF
+          mkdir -p "$(dirname "LICENSE.txt")"
+          cat > "LICENSE.txt" <<'STEOF'
+          Syn Track
+          Copyright (C) 2026 gltchsqnz
+
+          This program is free software: you can redistribute it and/or modify it under
+          the terms of the GNU General Public License as published by the Free Software
+          Foundation, either version 3 of the License, or (at your option) any later
+          version.
+
+          This program is distributed in the hope that it will be useful, but WITHOUT ANY
+          WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+          PARTICULAR PURPOSE. See the GNU General Public License below for more details.
+
+          Source code
+
+          The complete source code of this plugin (its project folder and build workflow)
+          is supplied with every copy of the plugin. If your copy did not include it, ask
+          gltchsqnz for it.
+
+          Overwitch
+
+          The Overbridge protocol details used by this plugin (USB endpoints, block layout,
+          sample formats, device table) follow Overwitch by David Garcia Goni and Stefan
+          Rehm (https://github.com/dagargo/overwitch), GPL-3.0. This plugin is an
+          independent implementation on the MPC; no Overwitch source files are included.
+
+          ------------------------------------------------------------------------------
+
+          MPC Plugin SDK framework
+
+          The plugin is built on, and contains code from, the MPC Plugin SDK framework
+          (framework/ and framework/dsp/), which is MIT licensed:
+
+          MIT License
+
+          Copyright (c) 2026 inMusic Brands, Inc.
+
+          Permission is hereby granted, free of charge, to any person obtaining a copy
+          of this software and associated documentation files (the "Software"), to deal
+          in the Software without restriction, including without limitation the rights
+          to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+          copies of the Software, and to permit persons to whom the Software is
+          furnished to do so, subject to the following conditions:
+
+          The above copyright notice and this permission notice shall be included in all
+          copies or substantial portions of the Software.
+
+          THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+          FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+          AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+          LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+          OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+          SOFTWARE.
+
+          ------------------------------------------------------------------------------
+
+          Fonts
+
+          The text painted into the plugin's screens is pre-rendered from Poppins
+          (Copyright 2020 The Poppins Project Authors, https://github.com/itfoundry/Poppins),
+          licensed under the SIL Open Font License 1.1. No font files are included.
+
+          ------------------------------------------------------------------------------
+
+          Trademarks
+
+          "MPC" and "Akai Professional" are trademarks of inMusic Brands, Inc. "VST" is a
+          trademark of Steinberg Media Technologies GmbH. This plugin contains no code from
+          Steinberg's VST SDK.
+          "Elektron", "Digitakt", "Digitone", "Syntakt" and "Overbridge" are trademarks of
+          Elektron Music Machines. They are used only to describe the hardware this plugin
+          works with.
+          gltchsqnz is not affiliated with or endorsed by any of these companies.
+
+          ------------------------------------------------------------------------------
+
+                              GNU GENERAL PUBLIC LICENSE
+                                 Version 3, 29 June 2007
+
+           Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+           Everyone is permitted to copy and distribute verbatim copies
+           of this license document, but changing it is not allowed.
+
+                                      Preamble
+
+            The GNU General Public License is a free, copyleft license for
+          software and other kinds of works.
+
+            The licenses for most software and other practical works are designed
+          to take away your freedom to share and change the works.  By contrast,
+          the GNU General Public License is intended to guarantee your freedom to
+          share and change all versions of a program--to make sure it remains free
+          software for all its users.  We, the Free Software Foundation, use the
+          GNU General Public License for most of our software; it applies also to
+          any other work released this way by its authors.  You can apply it to
+          your programs, too.
+
+            When we speak of free software, we are referring to freedom, not
+          price.  Our General Public Licenses are designed to make sure that you
+          have the freedom to distribute copies of free software (and charge for
+          them if you wish), that you receive source code or can get it if you
+          want it, that you can change the software or use pieces of it in new
+          free programs, and that you know you can do these things.
+
+            To protect your rights, we need to prevent others from denying you
+          these rights or asking you to surrender the rights.  Therefore, you have
+          certain responsibilities if you distribute copies of the software, or if
+          you modify it: responsibilities to respect the freedom of others.
+
+            For example, if you distribute copies of such a program, whether
+          gratis or for a fee, you must pass on to the recipients the same
+          freedoms that you received.  You must make sure that they, too, receive
+          or can get the source code.  And you must show them these terms so they
+          know their rights.
+
+            Developers that use the GNU GPL protect your rights with two steps:
+          (1) assert copyright on the software, and (2) offer you this License
+          giving you legal permission to copy, distribute and/or modify it.
+
+            For the developers' and authors' protection, the GPL clearly explains
+          that there is no warranty for this free software.  For both users' and
+          authors' sake, the GPL requires that modified versions be marked as
+          changed, so that their problems will not be attributed erroneously to
+          authors of previous versions.
+
+            Some devices are designed to deny users access to install or run
+          modified versions of the software inside them, although the manufacturer
+          can do so.  This is fundamentally incompatible with the aim of
+          protecting users' freedom to change the software.  The systematic
+          pattern of such abuse occurs in the area of products for individuals to
+          use, which is precisely where it is most unacceptable.  Therefore, we
+          have designed this version of the GPL to prohibit the practice for those
+          products.  If such problems arise substantially in other domains, we
+          stand ready to extend this provision to those domains in future versions
+          of the GPL, as needed to protect the freedom of users.
+
+            Finally, every program is threatened constantly by software patents.
+          States should not allow patents to restrict development and use of
+          software on general-purpose computers, but in those that do, we wish to
+          avoid the special danger that patents applied to a free program could
+          make it effectively proprietary.  To prevent this, the GPL assures that
+          patents cannot be used to render the program non-free.
+
+            The precise terms and conditions for copying, distribution and
+          modification follow.
+
+                                 TERMS AND CONDITIONS
+
+            0. Definitions.
+
+            "This License" refers to version 3 of the GNU General Public License.
+
+            "Copyright" also means copyright-like laws that apply to other kinds of
+          works, such as semiconductor masks.
+
+            "The Program" refers to any copyrightable work licensed under this
+          License.  Each licensee is addressed as "you".  "Licensees" and
+          "recipients" may be individuals or organizations.
+
+            To "modify" a work means to copy from or adapt all or part of the work
+          in a fashion requiring copyright permission, other than the making of an
+          exact copy.  The resulting work is called a "modified version" of the
+          earlier work or a work "based on" the earlier work.
+
+            A "covered work" means either the unmodified Program or a work based
+          on the Program.
+
+            To "propagate" a work means to do anything with it that, without
+          permission, would make you directly or secondarily liable for
+          infringement under applicable copyright law, except executing it on a
+          computer or modifying a private copy.  Propagation includes copying,
+          distribution (with or without modification), making available to the
+          public, and in some countries other activities as well.
+
+            To "convey" a work means any kind of propagation that enables other
+          parties to make or receive copies.  Mere interaction with a user through
+          a computer network, with no transfer of a copy, is not conveying.
+
+            An interactive user interface displays "Appropriate Legal Notices"
+          to the extent that it includes a convenient and prominently visible
+          feature that (1) displays an appropriate copyright notice, and (2)
+          tells the user that there is no warranty for the work (except to the
+          extent that warranties are provided), that licensees may convey the
+          work under this License, and how to view a copy of this License.  If
+          the interface presents a list of user commands or options, such as a
+          menu, a prominent item in the list meets this criterion.
+
+            1. Source Code.
+
+            The "source code" for a work means the preferred form of the work
+          for making modifications to it.  "Object code" means any non-source
+          form of a work.
+
+            A "Standard Interface" means an interface that either is an official
+          standard defined by a recognized standards body, or, in the case of
+          interfaces specified for a particular programming language, one that
+          is widely used among developers working in that language.
+
+            The "System Libraries" of an executable work include anything, other
+          than the work as a whole, that (a) is included in the normal form of
+          packaging a Major Component, but which is not part of that Major
+          Component, and (b) serves only to enable use of the work with that
+          Major Component, or to implement a Standard Interface for which an
+          implementation is available to the public in source code form.  A
+          "Major Component", in this context, means a major essential component
+          (kernel, window system, and so on) of the specific operating system
+          (if any) on which the executable work runs, or a compiler used to
+          produce the work, or an object code interpreter used to run it.
+
+            The "Corresponding Source" for a work in object code form means all
+          the source code needed to generate, install, and (for an executable
+          work) run the object code and to modify the work, including scripts to
+          control those activities.  However, it does not include the work's
+          System Libraries, or general-purpose tools or generally available free
+          programs which are used unmodified in performing those activities but
+          which are not part of the work.  For example, Corresponding Source
+          includes interface definition files associated with source files for
+          the work, and the source code for shared libraries and dynamically
+          linked subprograms that the work is specifically designed to require,
+          such as by intimate data communication or control flow between those
+          subprograms and other parts of the work.
+
+            The Corresponding Source need not include anything that users
+          can regenerate automatically from other parts of the Corresponding
+          Source.
+
+            The Corresponding Source for a work in source code form is that
+          same work.
+
+            2. Basic Permissions.
+
+            All rights granted under this License are granted for the term of
+          copyright on the Program, and are irrevocable provided the stated
+          conditions are met.  This License explicitly affirms your unlimited
+          permission to run the unmodified Program.  The output from running a
+          covered work is covered by this License only if the output, given its
+          content, constitutes a covered work.  This License acknowledges your
+          rights of fair use or other equivalent, as provided by copyright law.
+
+            You may make, run and propagate covered works that you do not
+          convey, without conditions so long as your license otherwise remains
+          in force.  You may convey covered works to others for the sole purpose
+          of having them make modifications exclusively for you, or provide you
+          with facilities for running those works, provided that you comply with
+          the terms of this License in conveying all material for which you do
+          not control copyright.  Those thus making or running the covered works
+          for you must do so exclusively on your behalf, under your direction
+          and control, on terms that prohibit them from making any copies of
+          your copyrighted material outside their relationship with you.
+
+            Conveying under any other circumstances is permitted solely under
+          the conditions stated below.  Sublicensing is not allowed; section 10
+          makes it unnecessary.
+
+            3. Protecting Users' Legal Rights From Anti-Circumvention Law.
+
+            No covered work shall be deemed part of an effective technological
+          measure under any applicable law fulfilling obligations under article
+          11 of the WIPO copyright treaty adopted on 20 December 1996, or
+          similar laws prohibiting or restricting circumvention of such
+          measures.
+
+            When you convey a covered work, you waive any legal power to forbid
+          circumvention of technological measures to the extent such circumvention
+          is effected by exercising rights under this License with respect to
+          the covered work, and you disclaim any intention to limit operation or
+          modification of the work as a means of enforcing, against the work's
+          users, your or third parties' legal rights to forbid circumvention of
+          technological measures.
+
+            4. Conveying Verbatim Copies.
+
+            You may convey verbatim copies of the Program's source code as you
+          receive it, in any medium, provided that you conspicuously and
+          appropriately publish on each copy an appropriate copyright notice;
+          keep intact all notices stating that this License and any
+          non-permissive terms added in accord with section 7 apply to the code;
+          keep intact all notices of the absence of any warranty; and give all
+          recipients a copy of this License along with the Program.
+
+            You may charge any price or no price for each copy that you convey,
+          and you may offer support or warranty protection for a fee.
+
+            5. Conveying Modified Source Versions.
+
+            You may convey a work based on the Program, or the modifications to
+          produce it from the Program, in the form of source code under the
+          terms of section 4, provided that you also meet all of these conditions:
+
+              a) The work must carry prominent notices stating that you modified
+              it, and giving a relevant date.
+
+              b) The work must carry prominent notices stating that it is
+              released under this License and any conditions added under section
+              7.  This requirement modifies the requirement in section 4 to
+              "keep intact all notices".
+
+              c) You must license the entire work, as a whole, under this
+              License to anyone who comes into possession of a copy.  This
+              License will therefore apply, along with any applicable section 7
+              additional terms, to the whole of the work, and all its parts,
+              regardless of how they are packaged.  This License gives no
+              permission to license the work in any other way, but it does not
+              invalidate such permission if you have separately received it.
+
+              d) If the work has interactive user interfaces, each must display
+              Appropriate Legal Notices; however, if the Program has interactive
+              interfaces that do not display Appropriate Legal Notices, your
+              work need not make them do so.
+
+            A compilation of a covered work with other separate and independent
+          works, which are not by their nature extensions of the covered work,
+          and which are not combined with it such as to form a larger program,
+          in or on a volume of a storage or distribution medium, is called an
+          "aggregate" if the compilation and its resulting copyright are not
+          used to limit the access or legal rights of the compilation's users
+          beyond what the individual works permit.  Inclusion of a covered work
+          in an aggregate does not cause this License to apply to the other
+          parts of the aggregate.
+
+            6. Conveying Non-Source Forms.
+
+            You may convey a covered work in object code form under the terms
+          of sections 4 and 5, provided that you also convey the
+          machine-readable Corresponding Source under the terms of this License,
+          in one of these ways:
+
+              a) Convey the object code in, or embodied in, a physical product
+              (including a physical distribution medium), accompanied by the
+              Corresponding Source fixed on a durable physical medium
+              customarily used for software interchange.
+
+              b) Convey the object code in, or embodied in, a physical product
+              (including a physical distribution medium), accompanied by a
+              written offer, valid for at least three years and valid for as
+              long as you offer spare parts or customer support for that product
+              model, to give anyone who possesses the object code either (1) a
+              copy of the Corresponding Source for all the software in the
+              product that is covered by this License, on a durable physical
+              medium customarily used for software interchange, for a price no
+              more than your reasonable cost of physically performing this
+              conveying of source, or (2) access to copy the
+              Corresponding Source from a network server at no charge.
+
+              c) Convey individual copies of the object code with a copy of the
+              written offer to provide the Corresponding Source.  This
+              alternative is allowed only occasionally and noncommercially, and
+              only if you received the object code with such an offer, in accord
+              with subsection 6b.
+
+              d) Convey the object code by offering access from a designated
+              place (gratis or for a charge), and offer equivalent access to the
+              Corresponding Source in the same way through the same place at no
+              further charge.  You need not require recipients to copy the
+              Corresponding Source along with the object code.  If the place to
+              copy the object code is a network server, the Corresponding Source
+              may be on a different server (operated by you or a third party)
+              that supports equivalent copying facilities, provided you maintain
+              clear directions next to the object code saying where to find the
+              Corresponding Source.  Regardless of what server hosts the
+              Corresponding Source, you remain obligated to ensure that it is
+              available for as long as needed to satisfy these requirements.
+
+              e) Convey the object code using peer-to-peer transmission, provided
+              you inform other peers where the object code and Corresponding
+              Source of the work are being offered to the general public at no
+              charge under subsection 6d.
+
+            A separable portion of the object code, whose source code is excluded
+          from the Corresponding Source as a System Library, need not be
+          included in conveying the object code work.
+
+            A "User Product" is either (1) a "consumer product", which means any
+          tangible personal property which is normally used for personal, family,
+          or household purposes, or (2) anything designed or sold for incorporation
+          into a dwelling.  In determining whether a product is a consumer product,
+          doubtful cases shall be resolved in favor of coverage.  For a particular
+          product received by a particular user, "normally used" refers to a
+          typical or common use of that class of product, regardless of the status
+          of the particular user or of the way in which the particular user
+          actually uses, or expects or is expected to use, the product.  A product
+          is a consumer product regardless of whether the product has substantial
+          commercial, industrial or non-consumer uses, unless such uses represent
+          the only significant mode of use of the product.
+
+            "Installation Information" for a User Product means any methods,
+          procedures, authorization keys, or other information required to install
+          and execute modified versions of a covered work in that User Product from
+          a modified version of its Corresponding Source.  The information must
+          suffice to ensure that the continued functioning of the modified object
+          code is in no case prevented or interfered with solely because
+          modification has been made.
+
+            If you convey an object code work under this section in, or with, or
+          specifically for use in, a User Product, and the conveying occurs as
+          part of a transaction in which the right of possession and use of the
+          User Product is transferred to the recipient in perpetuity or for a
+          fixed term (regardless of how the transaction is characterized), the
+          Corresponding Source conveyed under this section must be accompanied
+          by the Installation Information.  But this requirement does not apply
+          if neither you nor any third party retains the ability to install
+          modified object code on the User Product (for example, the work has
+          been installed in ROM).
+
+            The requirement to provide Installation Information does not include a
+          requirement to continue to provide support service, warranty, or updates
+          for a work that has been modified or installed by the recipient, or for
+          the User Product in which it has been modified or installed.  Access to a
+          network may be denied when the modification itself materially and
+          adversely affects the operation of the network or violates the rules and
+          protocols for communication across the network.
+
+            Corresponding Source conveyed, and Installation Information provided,
+          in accord with this section must be in a format that is publicly
+          documented (and with an implementation available to the public in
+          source code form), and must require no special password or key for
+          unpacking, reading or copying.
+
+            7. Additional Terms.
+
+            "Additional permissions" are terms that supplement the terms of this
+          License by making exceptions from one or more of its conditions.
+          Additional permissions that are applicable to the entire Program shall
+          be treated as though they were included in this License, to the extent
+          that they are valid under applicable law.  If additional permissions
+          apply only to part of the Program, that part may be used separately
+          under those permissions, but the entire Program remains governed by
+          this License without regard to the additional permissions.
+
+            When you convey a copy of a covered work, you may at your option
+          remove any additional permissions from that copy, or from any part of
+          it.  (Additional permissions may be written to require their own
+          removal in certain cases when you modify the work.)  You may place
+          additional permissions on material, added by you to a covered work,
+          for which you have or can give appropriate copyright permission.
+
+            Notwithstanding any other provision of this License, for material you
+          add to a covered work, you may (if authorized by the copyright holders of
+          that material) supplement the terms of this License with terms:
+
+              a) Disclaiming warranty or limiting liability differently from the
+              terms of sections 15 and 16 of this License; or
+
+              b) Requiring preservation of specified reasonable legal notices or
+              author attributions in that material or in the Appropriate Legal
+              Notices displayed by works containing it; or
+
+              c) Prohibiting misrepresentation of the origin of that material, or
+              requiring that modified versions of such material be marked in
+              reasonable ways as different from the original version; or
+
+              d) Limiting the use for publicity purposes of names of licensors or
+              authors of the material; or
+
+              e) Declining to grant rights under trademark law for use of some
+              trade names, trademarks, or service marks; or
+
+              f) Requiring indemnification of licensors and authors of that
+              material by anyone who conveys the material (or modified versions of
+              it) with contractual assumptions of liability to the recipient, for
+              any liability that these contractual assumptions directly impose on
+              those licensors and authors.
+
+            All other non-permissive additional terms are considered "further
+          restrictions" within the meaning of section 10.  If the Program as you
+          received it, or any part of it, contains a notice stating that it is
+          governed by this License along with a term that is a further
+          restriction, you may remove that term.  If a license document contains
+          a further restriction but permits relicensing or conveying under this
+          License, you may add to a covered work material governed by the terms
+          of that license document, provided that the further restriction does
+          not survive such relicensing or conveying.
+
+            If you add terms to a covered work in accord with this section, you
+          must place, in the relevant source files, a statement of the
+          additional terms that apply to those files, or a notice indicating
+          where to find the applicable terms.
+
+            Additional terms, permissive or non-permissive, may be stated in the
+          form of a separately written license, or stated as exceptions;
+          the above requirements apply either way.
+
+            8. Termination.
+
+            You may not propagate or modify a covered work except as expressly
+          provided under this License.  Any attempt otherwise to propagate or
+          modify it is void, and will automatically terminate your rights under
+          this License (including any patent licenses granted under the third
+          paragraph of section 11).
+
+            However, if you cease all violation of this License, then your
+          license from a particular copyright holder is reinstated (a)
+          provisionally, unless and until the copyright holder explicitly and
+          finally terminates your license, and (b) permanently, if the copyright
+          holder fails to notify you of the violation by some reasonable means
+          prior to 60 days after the cessation.
+
+            Moreover, your license from a particular copyright holder is
+          reinstated permanently if the copyright holder notifies you of the
+          violation by some reasonable means, this is the first time you have
+          received notice of violation of this License (for any work) from that
+          copyright holder, and you cure the violation prior to 30 days after
+          your receipt of the notice.
+
+            Termination of your rights under this section does not terminate the
+          licenses of parties who have received copies or rights from you under
+          this License.  If your rights have been terminated and not permanently
+          reinstated, you do not qualify to receive new licenses for the same
+          material under section 10.
+
+            9. Acceptance Not Required for Having Copies.
+
+            You are not required to accept this License in order to receive or
+          run a copy of the Program.  Ancillary propagation of a covered work
+          occurring solely as a consequence of using peer-to-peer transmission
+          to receive a copy likewise does not require acceptance.  However,
+          nothing other than this License grants you permission to propagate or
+          modify any covered work.  These actions infringe copyright if you do
+          not accept this License.  Therefore, by modifying or propagating a
+          covered work, you indicate your acceptance of this License to do so.
+
+            10. Automatic Licensing of Downstream Recipients.
+
+            Each time you convey a covered work, the recipient automatically
+          receives a license from the original licensors, to run, modify and
+          propagate that work, subject to this License.  You are not responsible
+          for enforcing compliance by third parties with this License.
+
+            An "entity transaction" is a transaction transferring control of an
+          organization, or substantially all assets of one, or subdividing an
+          organization, or merging organizations.  If propagation of a covered
+          work results from an entity transaction, each party to that
+          transaction who receives a copy of the work also receives whatever
+          licenses to the work the party's predecessor in interest had or could
+          give under the previous paragraph, plus a right to possession of the
+          Corresponding Source of the work from the predecessor in interest, if
+          the predecessor has it or can get it with reasonable efforts.
+
+            You may not impose any further restrictions on the exercise of the
+          rights granted or affirmed under this License.  For example, you may
+          not impose a license fee, royalty, or other charge for exercise of
+          rights granted under this License, and you may not initiate litigation
+          (including a cross-claim or counterclaim in a lawsuit) alleging that
+          any patent claim is infringed by making, using, selling, offering for
+          sale, or importing the Program or any portion of it.
+
+            11. Patents.
+
+            A "contributor" is a copyright holder who authorizes use under this
+          License of the Program or a work on which the Program is based.  The
+          work thus licensed is called the contributor's "contributor version".
+
+            A contributor's "essential patent claims" are all patent claims
+          owned or controlled by the contributor, whether already acquired or
+          hereafter acquired, that would be infringed by some manner, permitted
+          by this License, of making, using, or selling its contributor version,
+          but do not include claims that would be infringed only as a
+          consequence of further modification of the contributor version.  For
+          purposes of this definition, "control" includes the right to grant
+          patent sublicenses in a manner consistent with the requirements of
+          this License.
+
+            Each contributor grants you a non-exclusive, worldwide, royalty-free
+          patent license under the contributor's essential patent claims, to
+          make, use, sell, offer for sale, import and otherwise run, modify and
+          propagate the contents of its contributor version.
+
+            In the following three paragraphs, a "patent license" is any express
+          agreement or commitment, however denominated, not to enforce a patent
+          (such as an express permission to practice a patent or covenant not to
+          sue for patent infringement).  To "grant" such a patent license to a
+          party means to make such an agreement or commitment not to enforce a
+          patent against the party.
+
+            If you convey a covered work, knowingly relying on a patent license,
+          and the Corresponding Source of the work is not available for anyone
+          to copy, free of charge and under the terms of this License, through a
+          publicly available network server or other readily accessible means,
+          then you must either (1) cause the Corresponding Source to be so
+          available, or (2) arrange to deprive yourself of the benefit of the
+          patent license for this particular work, or (3) arrange, in a manner
+          consistent with the requirements of this License, to extend the patent
+          license to downstream recipients.  "Knowingly relying" means you have
+          actual knowledge that, but for the patent license, your conveying the
+          covered work in a country, or your recipient's use of the covered work
+          in a country, would infringe one or more identifiable patents in that
+          country that you have reason to believe are valid.
+
+            If, pursuant to or in connection with a single transaction or
+          arrangement, you convey, or propagate by procuring conveyance of, a
+          covered work, and grant a patent license to some of the parties
+          receiving the covered work authorizing them to use, propagate, modify
+          or convey a specific copy of the covered work, then the patent license
+          you grant is automatically extended to all recipients of the covered
+          work and works based on it.
+
+            A patent license is "discriminatory" if it does not include within
+          the scope of its coverage, prohibits the exercise of, or is
+          conditioned on the non-exercise of one or more of the rights that are
+          specifically granted under this License.  You may not convey a covered
+          work if you are a party to an arrangement with a third party that is
+          in the business of distributing software, under which you make payment
+          to the third party based on the extent of your activity of conveying
+          the work, and under which the third party grants, to any of the
+          parties who would receive the covered work from you, a discriminatory
+          patent license (a) in connection with copies of the covered work
+          conveyed by you (or copies made from those copies), or (b) primarily
+          for and in connection with specific products or compilations that
+          contain the covered work, unless you entered into that arrangement,
+          or that patent license was granted, prior to 28 March 2007.
+
+            Nothing in this License shall be construed as excluding or limiting
+          any implied license or other defenses to infringement that may
+          otherwise be available to you under applicable patent law.
+
+            12. No Surrender of Others' Freedom.
+
+            If conditions are imposed on you (whether by court order, agreement or
+          otherwise) that contradict the conditions of this License, they do not
+          excuse you from the conditions of this License.  If you cannot convey a
+          covered work so as to satisfy simultaneously your obligations under this
+          License and any other pertinent obligations, then as a consequence you may
+          not convey it at all.  For example, if you agree to terms that obligate you
+          to collect a royalty for further conveying from those to whom you convey
+          the Program, the only way you could satisfy both those terms and this
+          License would be to refrain entirely from conveying the Program.
+
+            13. Use with the GNU Affero General Public License.
+
+            Notwithstanding any other provision of this License, you have
+          permission to link or combine any covered work with a work licensed
+          under version 3 of the GNU Affero General Public License into a single
+          combined work, and to convey the resulting work.  The terms of this
+          License will continue to apply to the part which is the covered work,
+          but the special requirements of the GNU Affero General Public License,
+          section 13, concerning interaction through a network will apply to the
+          combination as such.
+
+            14. Revised Versions of this License.
+
+            The Free Software Foundation may publish revised and/or new versions of
+          the GNU General Public License from time to time.  Such new versions will
+          be similar in spirit to the present version, but may differ in detail to
+          address new problems or concerns.
+
+            Each version is given a distinguishing version number.  If the
+          Program specifies that a certain numbered version of the GNU General
+          Public License "or any later version" applies to it, you have the
+          option of following the terms and conditions either of that numbered
+          version or of any later version published by the Free Software
+          Foundation.  If the Program does not specify a version number of the
+          GNU General Public License, you may choose any version ever published
+          by the Free Software Foundation.
+
+            If the Program specifies that a proxy can decide which future
+          versions of the GNU General Public License can be used, that proxy's
+          public statement of acceptance of a version permanently authorizes you
+          to choose that version for the Program.
+
+            Later license versions may give you additional or different
+          permissions.  However, no additional obligations are imposed on any
+          author or copyright holder as a result of your choosing to follow a
+          later version.
+
+            15. Disclaimer of Warranty.
+
+            THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY
+          APPLICABLE LAW.  EXCEPT WHEN OTHERWISE STATED IN WRITING THE COPYRIGHT
+          HOLDERS AND/OR OTHER PARTIES PROVIDE THE PROGRAM "AS IS" WITHOUT WARRANTY
+          OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO,
+          THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+          PURPOSE.  THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE PROGRAM
+          IS WITH YOU.  SHOULD THE PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF
+          ALL NECESSARY SERVICING, REPAIR OR CORRECTION.
+
+            16. Limitation of Liability.
+
+            IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING
+          WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MODIFIES AND/OR CONVEYS
+          THE PROGRAM AS PERMITTED ABOVE, BE LIABLE TO YOU FOR DAMAGES, INCLUDING ANY
+          GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE
+          USE OR INABILITY TO USE THE PROGRAM (INCLUDING BUT NOT LIMITED TO LOSS OF
+          DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU OR THIRD
+          PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER PROGRAMS),
+          EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE POSSIBILITY OF
+          SUCH DAMAGES.
+
+            17. Interpretation of Sections 15 and 16.
+
+            If the disclaimer of warranty and limitation of liability provided
+          above cannot be given local legal effect according to their terms,
+          reviewing courts shall apply local law that most closely approximates
+          an absolute waiver of all civil liability in connection with the
+          Program, unless a warranty or assumption of liability accompanies a
+          copy of the Program in return for a fee.
+
+                               END OF TERMS AND CONDITIONS
+
+                      How to Apply These Terms to Your New Programs
+
+            If you develop a new program, and you want it to be of the greatest
+          possible use to the public, the best way to achieve this is to make it
+          free software which everyone can redistribute and change under these terms.
+
+            To do so, attach the following notices to the program.  It is safest
+          to attach them to the start of each source file to most effectively
+          state the exclusion of warranty; and each file should have at least
+          the "copyright" line and a pointer to where the full notice is found.
+
+              <one line to give the program's name and a brief idea of what it does.>
+              Copyright (C) <year>  <name of author>
+
+              This program is free software: you can redistribute it and/or modify
+              it under the terms of the GNU General Public License as published by
+              the Free Software Foundation, either version 3 of the License, or
+              (at your option) any later version.
+
+              This program is distributed in the hope that it will be useful,
+              but WITHOUT ANY WARRANTY; without even the implied warranty of
+              MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+              GNU General Public License for more details.
+
+              You should have received a copy of the GNU General Public License
+              along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+          Also add information on how to contact you by electronic and paper mail.
+
+            If the program does terminal interaction, make it output a short
+          notice like this when it starts in an interactive mode:
+
+              <program>  Copyright (C) <year>  <name of author>
+              This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
+              This is free software, and you are welcome to redistribute it
+              under certain conditions; type `show c' for details.
+
+          The hypothetical commands `show w' and `show c' should show the appropriate
+          parts of the General Public License.  Of course, your program's commands
+          might be different; for a GUI interface, you would use an "about box".
+
+            You should also get your employer (if you work as a programmer) or school,
+          if any, to sign a "copyright disclaimer" for the program, if necessary.
+          For more information on this, and how to apply and follow the GNU GPL, see
+          <https://www.gnu.org/licenses/>.
+
+            The GNU General Public License does not permit incorporating your program
+          into proprietary programs.  If your program is a subroutine library, you
+          may consider it more useful to permit linking proprietary applications with
+          the library.  If this is what you want to do, use the GNU Lesser General
+          Public License instead of this License.  But first, please read
+          <https://www.gnu.org/licenses/why-not-lgpl.html>.
+          STEOF
+          mkdir -p "$(dirname ".gitignore")"
+          cat > ".gitignore" <<'STEOF'
+          build/
+          skins/
+          STEOF
+          mkdir -p "$(dirname "src/SynTrack.cpp")"
+          cat > "src/SynTrack.cpp" <<'STEOF'
+          // Syn Track - one source of an Elektron Syntakt on its own MPC track. gltchsqnz, 1.0.0.
+          //
+          // The companion of Syn Host (the Syntakt version of Digi Track): load Syn Host once (it owns the USB connection
+          // and the Buffer setting), then a Syn Track on every MPC track that should carry one of the Syntakt's sources
+          // (Main, Track 1-12, Analog FX, Del/Rev, Input), so each can have its own inserts and mixing on the MPC.
+          // Syn Track reads the audio Syn Host publishes in the hub (SynEngine.h) with the same drift-correcting reader
+          // and the same latency. The source it plays drops out of Syn Host's own mix, so nothing plays twice.
+          // The Syntakt sends its tracks mono (before its own pan): a track source is panned with Syn Host's pan for
+          // that track (followed live; shown on the strip), so the MPC track needs no re-panning.
+          //
+          // Parameters (order and ids never change once released; new ones are appended at the end):
+          //   0 Level    fader, -60 (Off) .. +6 dB
+          //   1 Source   Off, Main, Track 1-12, Analog FX, Del/Rev, Input
+          //   2 Mute
+          //   3 Status   reading (text, not automatable)
+          //   4 Meter    reading (dB), 5 Hold   reading (dB)
+          //   6 Theme    Light / Dark (not automatable)
+          //   7 Pan      reading: Syn Host's pan for the source (-1..1; centre for the stereo sources)
+
+          #include "SynEngine.h"
+
+          #include <condition_variable>
+          #include <mutex>
+          #include <thread>
+
+          namespace {
+
+          using namespace sy;
+
+          enum ParamIndex { kLevel = 0, kSource, kMute, kStatus, kMeter, kHold, kTheme, kPan, kNumParams };
+          static_assert(kNumParams == 8, "parameter order is fixed");
+
+          } // namespace
+
+          class SynTrack : public mpc::Plugin
+          {
+          public:
+              SynTrack() : mpc::Plugin(makeInfo())
+              {
+                  addParam(mpc::floatParam("level", "Level", kFaderMin, kFaderMax, 0.0f, "dB", 1, kFaderSkew));
+                  addParam(mpc::choiceParam("source", "Source", sourceNames(), kSrcTrack1));
+                  addParam(mpc::boolParam("mute", "Mute", false));
+                  reading("status", "Status", 0.0f, 1.0f);
+                  reading("meter", "Meter", kMeterLo, kMeterHi);
+                  reading("hold", "Hold", kMeterLo, kMeterHi);
+                  mpc::Param th = mpc::choiceParam("theme", "Theme", {"Light", "Dark"}, 1);
+                  th.automatable = false;
+                  addParam(th);
+                  reading("pan", "Pan", -1.0f, 1.0f);
+                  set(kPan, 0.0f);
+              }
+
+              ~SynTrack() override
+              {
+                  quit_.store(true);
+                  {
+                      std::lock_guard<std::mutex> lock(wakeMutex_);
+                  }
+                  wake_.notify_all();
+                  if (monitor_.joinable()) monitor_.join();
+                  if (hub_ && slot_ >= 0)
+                  {
+                      Claim& c = hub_->claims[slot_];
+                      c.source.store(0);
+                      c.used.store(0);
+                  }
+              }
+
+              // UI thread: find the hub and take a claim slot (not in the constructor: the MPC's plugin scan
+              // constructs every plugin once).
+              void prepare(double sampleRate, int maxBlockSize) override
+              {
+                  hostRate_ = sampleRate > 0 ? sampleRate : 44100.0;
+                  maxBlock_ = std::max(32, maxBlockSize);
+                  if (!hub_) hub_ = getHub();
+                  if (slot_ < 0)
+                  {
+                      for (int i = 0; i < kMaxClaims; ++i)
+                      {
+                          int free = 0;
+                          if (hub_->claims[i].used.compare_exchange_strong(free, 1))
+                          {
+                              slot_ = i;
+                              hub_->claims[i].beatNs.store(steadyNs());
+                              hub_->claims[i].source.store(mpc::clamp(getInt(kSource), 0, kSourceCount));
+                              break;
+                          }
+                      }
+                  }
+                  if (!monitor_.joinable()) monitor_ = std::thread([this] { monitorMain(); });
+              }
+
+              void reset() override
+              {
+                  if (hub_) reader_.reset(*hub_);
+                  gain_ = targetGain();
+                  panL_ = panR_ = -1.0f;            // set from the first block's target
+                  shownPan_ = -1;
+                  meter_.clear();
+                  shownMeter_ = shownHold_ = -1;
+                  reportHold_ = (int)(hostRate_ * 0.3);
+                  reportAll_ = true;
+              }
+
+              void process(mpc::ProcessContext& ctx) override
+              {
+                  if (!hub_) return;
+                  const int n = ctx.numFrames;
+                  report(n);
+                  Hub& h = *hub_;
+                  const int src = mpc::clamp(getInt(kSource), 0, kSourceCount);
+                  if (slot_ >= 0 && src != claimedSrc_)
+                  {
+                      h.claims[slot_].source.store(src, std::memory_order_relaxed);
+                      claimedSrc_ = src;
+                  }
+                  const float target = targetGain();
+                  const int cl = src > 0 ? sourceLeft(src) : 0, cr = src > 0 ? sourceRight(src) : 0;
+                  // Pan: Syn Host's pan for a mono track (followed live, smoothed), unity for the stereo sources.
+                  const float pan = isMono(src) && hostAlive(h) ? h.pan[src].load(std::memory_order_relaxed) : 0.0f;
+                  float plT = 1.0f, prT = 1.0f;
+                  if (isMono(src)) panGains(pan, plT, prT);
+                  if (panL_ < 0.0f) { panL_ = plT; panR_ = prT; }
+                  float* outL = ctx.numOutputs > 0 ? ctx.outputs[0] : nullptr;
+                  float* outR = ctx.numOutputs > 1 ? ctx.outputs[1] : nullptr;
+                  uint64_t first = 0, last = 0;
+                  reader_.run(h, h.bufferSetting.load(std::memory_order_relaxed), hostRate_, maxBlock_, n,
+                      [&](int i, const float* fm1, const float* f0, const float* f1, const float* f2, float t, float fade) {
+                          gain_ += 0.002f * (target - gain_);
+                          panL_ += 0.002f * (plT - panL_);
+                          panR_ += 0.002f * (prT - panR_);
+                          if (src <= 0) return;
+                          const float g = gain_ * fade;
+                          const float xl = hermite(fm1[cl], f0[cl], f1[cl], f2[cl], t);
+                          const float xr = cr == cl ? xl : hermite(fm1[cr], f0[cr], f1[cr], f2[cr], t);
+                          if (outL) outL[i] = g * panL_ * xl;
+                          if (outR) outR[i] = g * panR_ * xr;
+                      }, first, last);
+                  if (!reader_.running()) { gain_ = target; panL_ = plT; panR_ = prT; }
+                  publishPan(pan);
+
+                  if (target > 0.0f) meter_.add(sourcePeak(h, src, first, last) * target);
+                  meterAcc_ += n;
+                  const int tickLen = std::max(1, (int)(hostRate_ / 25.0));
+                  if (meterAcc_ >= tickLen)
+                  {
+                      meter_.tick((double)meterAcc_ / hostRate_);
+                      meterAcc_ = 0;
+                      if (reportHold_ <= 0)
+                      {
+                          publishMeter(kMeter, shownMeter_, meter_.bar);
+                          publishMeter(kHold, shownHold_, meter_.hold);
+                      }
+                  }
+              }
+
+              bool formatValue(int index, float plain, std::string& out) override
+              {
+                  if (index == kLevel) { out = faderText(plain); return true; }
+                  if (index == kPan) { out = panText(plain); return true; }
+                  if (index == kMeter || index == kHold) { out = plain <= kMeterLo + 0.05f ? "-inf" : faderText(plain); return true; }
+                  if (index != kStatus) return false;
+                  std::lock_guard<std::mutex> lock(textMutex_);
+                  out = status_;
+                  return true;
+              }
+
+          private:
+              static mpc::PluginInfo makeInfo()
+              {
+                  mpc::PluginInfo info;
+                  info.name         = "Syn Track";
+                  info.vendor       = "gltchsqnz";
+                  info.uniqueId     = MPC_FOURCC('G', 'S', 'y', 'T');
+                  info.version      = 1000;           // 1.0.0
+                  info.isInstrument = true;
+                  info.numInputs    = 0;
+                  info.numOutputs   = 2;
+                  info.tailSamples  = 1;
+                  return info;
+              }
+
+              void reading(const char* id, const char* name, float lo, float hi)
+              {
+                  mpc::Param p = mpc::floatParam(id, name, lo, hi, lo, "", 1);
+                  p.automatable = false;
+                  addParam(p);
+              }
+
+              float targetGain() const { return getBool(kMute) ? 0.0f : faderGain(get(kLevel)); }
+
+              void publishMeter(int idx, int& shown, float db)
+              {
+                  const int frame = meterFrame(db);
+                  if (frame == shown) return;
+                  shown = frame;
+                  set(idx, kMeterLo + 2.0f * (float)frame);
+                  notifyHostParameterChanged(idx);
+              }
+
+              // The Pan reading (shown on the strip's pan fader): written and reported when its frame changes.
+              void publishPan(float pan)
+              {
+                  if (reportHold_ > 0) return;
+                  const int frame = (int)std::lround((mpc::clamp(pan, -1.0f, 1.0f) + 1.0f) * 63.0f);   // 127 frames
+                  if (frame == shownPan_) return;
+                  shownPan_ = frame;
+                  set(kPan, mpc::clamp(pan, -1.0f, 1.0f));     // the exact value: the same text as Syn Host's
+                  notifyHostParameterChanged(kPan);
+              }
+
+              // Audio thread: Theme once after a load, the Status reading whenever its text changed.
+              void report(int n)
+              {
+                  if (reportHold_ > 0) { reportHold_ -= n; return; }
+                  if (reportAll_)
+                  {
+                      reportAll_ = false;
+                      notifyHostParameterChanged(kTheme);
+                      statusDirty_.store(true);
+                  }
+                  if (statusDirty_.exchange(false))
+                  {
+                      setNormalised(kStatus, getNormalised(kStatus) >= 0.5f ? 0.0f : 1.0f);
+                      notifyHostParameterChanged(kStatus);
+                  }
+              }
+
+              bool sleepFor(int ms)
+              {
+                  std::unique_lock<std::mutex> lock(wakeMutex_);
+                  wake_.wait_for(lock, std::chrono::milliseconds(ms), [this] { return quit_.load(); });
+                  return !quit_.load();
+              }
+
+              // ~2 Hz: keep the claim alive and work out the status text.
+              void monitorMain()
+              {
+                  static const char* kModels[] = {"Syntakt"};
+                  while (sleepFor(500))
+                  {
+                      Hub& h = *hub_;
+                      if (slot_ >= 0) h.claims[slot_].beatNs.store(steadyNs(), std::memory_order_relaxed);
+                      std::string s;
+                      const int src = mpc::clamp(getInt(kSource), 0, kSourceCount);
+                      if (!hostAlive(h)) s = "No Syn Host";
+                      else if (slot_ < 0) s = "Too many";
+                      else
+                      {
+                          switch ((UsbState)h.usbState.load())
+                          {
+                              case UsbState::Streaming:
+                              {
+                                  const int m = h.deviceModel.load();
+                                  s = src == 0 ? "Off" : (m >= 0 && m < 1 ? kModels[m] : "Streaming");
+                                  break;
+                              }
+                              case UsbState::Searching: s = "Searching"; break;
+                              case UsbState::Starting:  s = "Starting";  break;
+                              case UsbState::InUse:     s = "In use";    break;
+                              default:                  s = "No device"; break;
+                          }
+                      }
+                      std::lock_guard<std::mutex> lock(textMutex_);
+                      if (s != status_) { status_ = s; statusDirty_.store(true); }
+                  }
+              }
+
+              Hub*         hub_ = nullptr;
+              int          slot_ = -1;          // claim slot in the hub
+              StreamReader reader_;
+
+              // audio thread only
+              int       claimedSrc_ = -1;
+              float     gain_ = 1.0f;
+              float     panL_ = -1.0f, panR_ = -1.0f;
+              int       shownPan_ = -1;
+              PeakMeter meter_;
+              int       shownMeter_ = -1, shownHold_ = -1;
+              int       meterAcc_ = 0;
+              double    hostRate_ = 44100.0;
+              int       maxBlock_ = 128;
+              int       reportHold_ = 0;
+              bool      reportAll_ = true;
+
+              std::thread             monitor_;
+              std::atomic<bool>       quit_{false};
+              std::mutex              wakeMutex_;
+              std::condition_variable wake_;
+              std::mutex              textMutex_;
+              std::string             status_ = "Waiting";
+              std::atomic<bool>       statusDirty_{false};
+          };
+
+          MPC_PLUGIN_ENTRY(SynTrack)
+          STEOF
+          mkdir -p "$(dirname "src/SynEngine.h")"
+          cat > "src/SynEngine.h" <<'STEOF'
+          // SynEngine.h - shared by Syn Host and Syn Track (gltchsqnz). Keep both projects' copies identical.
+          // The Syntakt version of Digi Host / Digi Track's DigiEngine.h: the same hub, reader and meters, with the
+          // Syntakt's channel layout (12 mono tracks), its sample format (protocol 2: plain 32-bit), per-track pan, and a
+          // hub of its own (Syn Host and Digi Host can run side by side).
+          //
+          // Overbridge-protocol facts (endpoints, block layout, sample formats, device table) follow Overwitch by
+          // David Garcia Goni and Stefan Rehm (https://github.com/dagargo/overwitch); this is an independent
+          // implementation.
+          //
+          // The hub: one block of memory per MPC process that holds the decoded 48 kHz audio of the device, written by
+          // Syn Host's USB thread and read by Syn Host and every Syn Track. Two different plugins (two .so files)
+          // do not share globals, so the hub is found through an environment variable holding its address; the first
+          // plugin to need it creates it (on the UI thread, in prepare()). It is never freed: removing a plugin can
+          // never leave another one reading freed memory, and a Syn Host loaded later reuses it. It holds only plain
+          // data and lock-free atomics (no code pointers), so it does not matter which plugin's library made it.
+          //
+          // Readers (StreamReader) each run the same drift-correcting loop against the same published device
+          // position and the same Buffer setting, so every instance plays the same audio at the same latency.
+
+          #ifndef SYN_ENGINE_H
+          #define SYN_ENGINE_H
+
+          #include "mpc_plugin.h"
+
+          #include <algorithm>
+          #include <atomic>
+          #include <chrono>
+          #include <cmath>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <string>
+          #include <vector>
+
+          namespace sy {
+
+          // ---------------------------------------------------------------- device and protocol
+          // Syntakt (Overwitch devices.json: pid 2890, type 2): 20 device -> host channels, all 4-byte slots.
+          constexpr int kNumO2H = 20;                 // device -> host channels
+          constexpr int kNumH2O = 8;                  // host -> device channels (sent as silence)
+          constexpr int kO2HSizes[kNumO2H] = {
+              4, 4,                                   // Main L/R
+              4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,     // Track 1-12 (mono, before the Syntakt's pan)
+              4, 4,                                   // Analog FX L/R
+              4, 4,                                   // Delay/Reverb L/R
+              4, 4 };                                 // Input L/R
+          constexpr bool kVersion21 = false;          // protocol 2: 4-byte slots carry a plain 32-bit sample
+
+          constexpr int kSourceCount = 16;            // sources 1..16 (0 = Off)
+          constexpr int kSrcMain = 1, kSrcTrack1 = 2, kNumTracks = 12, kSrcAnalogFx = 14, kSrcDelRev = 15, kSrcInput = 16;
+          inline const std::vector<std::string>& sourceNames()
+          {
+              static const std::vector<std::string> n = {
+                  "Off", "Main", "Track 1", "Track 2", "Track 3", "Track 4", "Track 5", "Track 6", "Track 7",
+                  "Track 8", "Track 9", "Track 10", "Track 11", "Track 12", "Analog FX", "Del/Rev", "Input" };
+              return n;
+          }
+          inline bool isMono(int source) { return source >= kSrcTrack1 && source < kSrcTrack1 + kNumTracks; }
+          // Channels of a source: L and R (the same channel for the mono tracks).
+          inline int sourceLeft(int source)
+          {
+              if (source == kSrcMain) return 0;
+              if (isMono(source)) return 2 + (source - kSrcTrack1);
+              return 14 + 2 * (source - kSrcAnalogFx);
+          }
+          inline int sourceRight(int source) { return isMono(source) ? sourceLeft(source) : sourceLeft(source) + 1; }
+
+          // Pan of a mono track (-1 left .. +1 right): constant power, -3 dB in the centre.
+          inline void panGains(float pan, float& l, float& r)
+          {
+              const float a = (mpc::clamp(pan, -1.0f, 1.0f) + 1.0f) * 0.25f * 3.14159265f;
+              l = std::cos(a);
+              r = std::sin(a);
+          }
+
+          constexpr int kHeaderLen = 32;
+          constexpr int kFramesPerBlock = 7;
+          constexpr int kMaxBlocksPerXfr = 24;
+          constexpr int kNumBuffers = 4;
+          constexpr int kBlocksFor[kNumBuffers] = {6, 8, 24, 24};  // Ultra, Low, Normal, Safe
+          inline const std::vector<std::string>& bufferNames()
+          {
+              static const std::vector<std::string> n = {"Ultra", "Low", "Normal", "Safe"};
+              return n;
+          }
+          constexpr int kDefaultBuffer = 2;
+          constexpr double kDeviceRate = 48000.0;
+
+          constexpr int frameBytes(const int* sizes, int n) { int s = 0; for (int i = 0; i < n; ++i) s += sizes[i]; return s; }
+          constexpr int kO2HFrameBytes = frameBytes(kO2HSizes, kNumO2H);    // 80
+          constexpr int kInBlockLen  = kHeaderLen + kFramesPerBlock * kO2HFrameBytes;  // 592
+          constexpr int kOutBlockLen = kHeaderLen + kFramesPerBlock * kNumH2O * 4;     // 256
+
+          constexpr int kRingFrames = 16384;          // power of two, ~340 ms at 48 kHz
+          constexpr int kRingMask = kRingFrames - 1;
+
+          constexpr float kFaderMin = -60.0f;         // faders: -60 (Off) .. +6 dB, skew 3 (0 dB at 75 % of the travel)
+          constexpr float kFaderMax = 6.0f;
+          constexpr float kFaderSkew = 3.0f;
+          constexpr float kMeterLo = -60.0f, kMeterHi = 6.0f;   // meters: 33 two-dB segments
+
+          enum class UsbState : int { Searching, Starting, Streaming, InUse, Error, Stopped };
+
+          inline int64_t steadyNs()
+          {
+              return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+          }
+          inline float dbToGain(float dB) { return std::pow(10.0f, dB / 20.0f); }
+          inline float faderGain(float dB) { return dB <= kFaderMin + 0.05f ? 0.0f : dbToGain(dB); }
+          inline float gainToDb(float g) { return g > 1e-9f ? 20.0f * std::log10(g) : -200.0f; }
+
+          inline float hermite(float xm1, float x0, float x1, float x2, float t)
+          {
+              const float c = 0.5f * (x1 - xm1);
+              const float v = x0 - x1;
+              const float w = c + v;
+              const float a = w + v + 0.5f * (x2 - x0);
+              const float b = w + a;
+              return ((a * t - b) * t + c) * t + x0;
+          }
+
+          // Decode one o2h frame (80 bytes) into floats: big-endian. See Overwitch ow_engine_read_usb_input_blocks_v2.
+          inline void decodeFrame(const uint8_t* s, float* out)
+          {
+              constexpr float kScale = 1.0f / 2147483648.0f;
+              for (int c = 0; c < kNumO2H; ++c)
+              {
+                  int32_t v;
+                  if (kO2HSizes[c] == 4)
+                  {
+                      if (kVersion21) v = (int32_t)(((uint32_t)s[1] << 24) | ((uint32_t)s[2] << 16) | ((uint32_t)s[3] << 8));
+                      else            v = (int32_t)(((uint32_t)s[0] << 24) | ((uint32_t)s[1] << 16) | ((uint32_t)s[2] << 8) | s[3]);
+                      s += 4;
+                  }
+                  else
+                  {
+                      v = (int32_t)(((uint32_t)s[0] << 24) | ((uint32_t)s[1] << 16) | ((uint32_t)s[2] << 8));
+                      s += 3;
+                  }
+                  out[c] = (float)v * kScale;
+              }
+          }
+
+          // Value text of a fader parameter ("Off", "0.0", "+3.5", "-12.0").
+          inline std::string faderText(float dB)
+          {
+              if (dB <= kFaderMin + 0.05f) return "Off";
+              if (std::fabs(dB) < 0.05f) return "0.0";
+              char b[16];
+              std::snprintf(b, sizeof(b), "%+.1f", (double)dB);
+              return b;
+          }
+
+          // Value text of a pan parameter, on the Syntakt's own scale: "L64" .. "C" .. "R64".
+          inline std::string panText(float pan)
+          {
+              const int v = (int)std::lround(mpc::clamp(pan, -1.0f, 1.0f) * 64.0f);
+              if (v == 0) return "C";
+              return (v < 0 ? "L" : "R") + std::to_string(std::abs(v));
+          }
+
+          // ---------------------------------------------------------------- the hub
+          constexpr uint32_t kHubMagic = 0x31485953u;   // "SYH1"
+          constexpr int kHubAbi = 1;
+          constexpr int kMaxClaims = 64;
+          constexpr const char* kHubEnv = "GLTCHSQNZ_SYN_HUB_1";
+
+          struct Claim
+          {
+              std::atomic<int>     used;         // 0 free, 1 taken by a Syn Track
+              std::atomic<int>     source;       // the source it plays (0 = none)
+              std::atomic<int64_t> beatNs;       // last sign of life (monitor thread, 2 Hz)
+          };
+
+          struct Hub
+          {
+              uint32_t magic;
+              int      abi;
+              // published audio (seqlock over writeIdx / landNs; written only by the USB thread of the streaming Syn Host)
+              std::atomic<uint64_t> writeIdx;
+              std::atomic<int64_t>  landNs;
+              std::atomic<uint32_t> pubSeq;
+              // Syn Host state, for the Syn Tracks
+              std::atomic<int>      bufferSetting;   // Buffer choice (0..3)
+              std::atomic<int>      usbState;        // UsbState
+              std::atomic<int>      deviceModel;     // -1 none, else index into the device table
+              std::atomic<int64_t>  hostBeatNs;      // Syn Host's monitor, 2 Hz
+              std::atomic<uint64_t> owner;           // the Syn Host whose USB thread is streaming (0 = none)
+              std::atomic<float>    pan[kSourceCount + 1];   // Syn Host's pan per source (-1..1; 0 for stereo sources)
+              Claim                 claims[kMaxClaims];
+              float                 ring[(size_t)kRingFrames * kNumO2H];
+          };
+
+          // Find or create the hub (UI thread). Never returns null.
+          inline Hub* getHub()
+          {
+              if (const char* s = std::getenv(kHubEnv))
+              {
+                  void* p = nullptr;
+                  if (std::sscanf(s, "%p", &p) == 1 && p)
+                  {
+                      Hub* h = static_cast<Hub*>(p);
+                      if (h->magic == kHubMagic && h->abi == kHubAbi) return h;
+                  }
+              }
+              Hub* h = new Hub();            // value-initialised: every field zero
+              h->magic = kHubMagic;
+              h->abi = kHubAbi;
+              h->bufferSetting.store(kDefaultBuffer);
+              h->deviceModel.store(-1);
+              char buf[32];
+              std::snprintf(buf, sizeof(buf), "%p", (void*)h);
+              setenv(kHubEnv, buf, 1);
+              return h;
+          }
+
+          // Seqlock read of (published frame count, time the last transfer landed).
+          inline void readPublished(const Hub& h, uint64_t& w, int64_t& land)
+          {
+              for (int tries = 0; tries < 4; ++tries)
+              {
+                  const uint32_t s1 = h.pubSeq.load(std::memory_order_acquire);
+                  if (s1 & 1u) continue;
+                  w = h.writeIdx.load(std::memory_order_acquire);
+                  land = h.landNs.load(std::memory_order_acquire);
+                  std::atomic_thread_fence(std::memory_order_acquire);
+                  if (h.pubSeq.load(std::memory_order_relaxed) == s1) return;
+              }
+              w = h.writeIdx.load(std::memory_order_acquire);
+              land = 0;   // no consistent pair this time: fall back to the raw fill for one block
+          }
+
+          inline bool hostAlive(const Hub& h) { return steadyNs() - h.hostBeatNs.load(std::memory_order_relaxed) < 2000000000LL; }
+
+          // Sources taken by live Syn Tracks: bit s set for source s.
+          inline uint32_t claimedSources(const Hub& h)
+          {
+              const int64_t now = steadyNs();
+              uint32_t m = 0;
+              for (const Claim& c : h.claims)
+              {
+                  if (!c.used.load(std::memory_order_relaxed)) continue;
+                  const int s = c.source.load(std::memory_order_relaxed);
+                  if (s > 0 && s <= kSourceCount && now - c.beatNs.load(std::memory_order_relaxed) < 2000000000LL) m |= 1u << s;
+              }
+              return m;
+          }
+
+          // ---------------------------------------------------------------- the reader (one per plugin instance)
+          // Reads the hub's ring at the MPC's rate with a fractional position (4-point Hermite) at a ratio steered by
+          // a PI loop that holds the amount of buffered audio at the Buffer setting's target.
+          class StreamReader
+          {
+          public:
+              // Stats (any thread)
+              std::atomic<double>   driftPpm{0.0}, fillNow{0.0}, targetFill{0.0};
+              std::atomic<int>      xfrFrames{kBlocksFor[kDefaultBuffer] * kFramesPerBlock};
+              std::atomic<uint64_t> xruns{0}, resyncs{0}, switches{0};
+              std::atomic<int64_t>  lastXrunNs{0};
+              std::atomic<int32_t>  minHead{INT32_MAX};   // frames, reset by the stats line
+
+              void reset(const Hub& h)
+              {
+                  running_ = false;
+                  restartAt_ = h.writeIdx.load(std::memory_order_acquire);
+                  filtErr_ = 0.0; integ_ = 0.0;
+                  locked_ = false;
+              }
+
+              bool running() const { return running_; }
+
+              // One host block. perFrame(i, fm1, f0, f1, f2, t, fade) for each output frame while running; frames not
+              // visited stay as they are (cleared by the host). Returns true when the Buffer setting changed this block
+              // (Syn Host then restarts the USB stream). [first, last) = device frames consumed (for meters).
+              template <class F>
+              bool run(const Hub& h, int buf, double hostRate, int maxBlock, int n, F&& perFrame, uint64_t& first, uint64_t& last)
+              {
+                  const double nominal = kDeviceRate / hostRate;
+                  buf = mpc::clamp(buf, 0, kNumBuffers - 1);
+                  const double xfr = (double)(kBlocksFor[buf] * kFramesPerBlock);
+                  double targetMean;
+                  switch (buf)
+                  {
+                      case 0:  targetMean = 0.5 * xfr + maxBlock * nominal + 96.0;  break;        // Ultra: 2 ms jitter margin
+                      case 1:  targetMean = 0.5 * xfr + maxBlock * nominal + 192.0; break;        // Low: 4 ms
+                      case 2:  targetMean = 1.5 * xfr + 2.0 * maxBlock * nominal + 64.0; break;   // Normal
+                      default: targetMean = 2.5 * xfr + 2.0 * maxBlock * nominal + 64.0; break;   // Safe
+                  }
+                  targetFill.store(targetMean, std::memory_order_relaxed);
+                  xfrFrames.store((int)xfr, std::memory_order_relaxed);
+                  first = last = readBase_;
+
+                  // Where the device is now: frames published plus what it produced since the last transfer landed.
+                  uint64_t w; int64_t land;
+                  readPublished(h, w, land);
+                  double elapsed = land > 0 ? (double)(steadyNs() - land) * 1e-9 * kDeviceRate : 0.0;
+                  elapsed = mpc::clamp(elapsed, 0.0, xfr);
+                  const double pDev = (double)w + elapsed;
+                  const double targetDev = targetMean + 0.5 * xfr;
+
+                  bool changed = false;
+                  if (buf != curBuf_)
+                  {
+                      // Buffer changed: fade out and re-buffer while the stream restarts. The integrator is kept.
+                      const bool firstTime = curBuf_ < 0;
+                      curBuf_ = buf;
+                      changed = true;
+                      if (!firstTime && running_) { stopAfterFade_ = true; fadeTarget_ = 0.0f; switches.fetch_add(1, std::memory_order_relaxed); }
+                  }
+
+                  if (!running_)
+                  {
+                      // Start once enough FRESH data has arrived (never replay what is already in the ring).
+                      if ((double)w >= (double)restartAt_ + targetDev + 4.0)
+                      {
+                          setReadPos(pDev - targetDev, w);
+                          running_ = true;
+                          filtErr_ = 0.0;
+                          runTime_ = 0.0;
+                          fade_ = 0.0f; fadeTarget_ = 1.0f; stopAfterFade_ = false;
+                      }
+                      else { first = last = readBase_; return changed; }
+                  }
+
+                  const double avail = (double)(int64_t)(w - readBase_) - frac_;
+                  if (avail > kRingFrames - 2048 || avail < -1.0)
+                  {
+                      setReadPos(pDev - targetDev, w);
+                      resyncs.fetch_add(1, std::memory_order_relaxed);
+                  }
+                  const double fillDev = pDev - ((double)readBase_ + frac_);
+
+                  const double dt = n / hostRate;
+                  const double errLimit = xfr + maxBlock * nominal;
+                  const double err = mpc::clamp(fillDev - targetDev, -errLimit, errLimit);
+                  filtErr_ += std::min(1.0, dt / 0.15) * (err - filtErr_);
+                  runTime_ += dt;
+                  if (runTime_ >= 6.0) locked_ = true;
+                  const bool acquiring = !locked_;
+                  const double kp = acquiring ? 4.0e-5 : 1.0e-5;
+                  if (runTime_ > 0.3)
+                      integ_ += kp * filtErr_ * dt / (acquiring ? 1.5 : 8.0);
+                  integ_ = mpc::clamp(integ_, -0.003, 0.003);
+                  const double corr = mpc::clamp(kp * filtErr_ + integ_, -0.005, 0.005);
+                  const double ratio = nominal * (1.0 + corr);
+                  driftPpm.store(integ_ * 1e6, std::memory_order_relaxed);
+                  fillNow.store(fillDev - 0.5 * xfr, std::memory_order_relaxed);
+
+                  constexpr float kFadeStep = 1.0f / 96.0f;   // ~2 ms fades
+                  const float* ring = h.ring;
+                  uint64_t base = readBase_;
+                  double frac = frac_;
+                  first = base;
+                  for (int i = 0; i < n; ++i)
+                  {
+                      if (base + 2 >= w)
+                      {
+                          xruns.fetch_add(1, std::memory_order_relaxed);
+                          lastXrunNs.store(steadyNs(), std::memory_order_relaxed);
+                          running_ = false;
+                          restartAt_ = w;
+                          break;
+                      }
+                      if (fade_ < fadeTarget_)      fade_ = std::min(fadeTarget_, fade_ + kFadeStep);
+                      else if (fade_ > fadeTarget_) fade_ = std::max(fadeTarget_, fade_ - kFadeStep);
+                      perFrame(i, ring + ((base - 1) & kRingMask) * kNumO2H, ring + (base & kRingMask) * kNumO2H,
+                               ring + ((base + 1) & kRingMask) * kNumO2H, ring + ((base + 2) & kRingMask) * kNumO2H,
+                               (float)frac, fade_);
+                      frac += ratio;
+                      const double whole = std::floor(frac);
+                      base += (uint64_t)whole;
+                      frac -= whole;
+                      if (stopAfterFade_ && fade_ <= 0.0f)
+                      {
+                          running_ = false;
+                          stopAfterFade_ = false;
+                          restartAt_ = w;
+                          break;
+                      }
+                  }
+                  readBase_ = base;
+                  frac_ = frac;
+                  last = base;
+                  if (running_)
+                  {
+                      const int32_t head = (int32_t)((int64_t)w - (int64_t)base) - 2;
+                      if (head < minHead.load(std::memory_order_relaxed)) minHead.store(head, std::memory_order_relaxed);
+                  }
+                  return changed;
+              }
+
+          private:
+              void setReadPos(double pos, uint64_t w)
+              {
+                  pos = std::min(pos, (double)w - 3.0);     // Hermite needs base+2
+                  const double whole = std::floor(pos);
+                  readBase_ = (uint64_t)whole;
+                  frac_ = pos - whole;
+              }
+
+              bool     running_ = false;
+              uint64_t readBase_ = 0, restartAt_ = 0;
+              double   frac_ = 0.0, filtErr_ = 0.0, integ_ = 0.0, runTime_ = 0.0;
+              bool     locked_ = false, stopAfterFade_ = false;
+              float    fade_ = 0.0f, fadeTarget_ = 1.0f;
+              int      curBuf_ = -1;
+          };
+
+          // Peak of a source's raw device frames [first, last) (both channels; the one channel of a mono track), for
+          // the meters.
+          inline float sourcePeak(const Hub& h, int source, uint64_t first, uint64_t last)
+          {
+              if (source <= 0 || last <= first) return 0.0f;
+              const int cl = sourceLeft(source), cr = sourceRight(source);
+              float pk = 0.0f;
+              for (uint64_t k = first; k < last; ++k)
+              {
+                  const float* f = h.ring + (k & kRingMask) * kNumO2H;
+                  pk = std::max(pk, std::max(std::fabs(f[cl]), std::fabs(f[cr])));
+              }
+              return pk;
+          }
+
+          // ---------------------------------------------------------------- meter ballistics
+          // LED bar: instant rise, falls 24 dB/s. Peak hold: holds 1.5 s, then falls 24 dB/s (never below the bar).
+          struct PeakMeter
+          {
+              float bar = kMeterLo, hold = kMeterLo;
+              double holdLeft = 0.0;
+              float pending = 0.0f;                 // max linear peak since the last tick
+              void add(float pk) { pending = std::max(pending, pk); }
+              void tick(double dt)
+              {
+                  const float db = std::max(kMeterLo, std::min(kMeterHi, gainToDb(pending)));
+                  pending = 0.0f;
+                  bar = std::max(db, std::max(kMeterLo, bar - (float)(24.0 * dt)));
+                  if (db >= hold) { hold = db; holdLeft = 1.5; }
+                  else if ((holdLeft -= dt) <= 0.0) hold = std::max(bar, std::max(kMeterLo, hold - (float)(24.0 * dt)));
+              }
+              void clear() { bar = hold = kMeterLo; holdLeft = 0.0; pending = 0.0f; }
+          };
+
+          // Segment index shown for a meter value (0 = nothing lit, 33 = all lit): the frame of its film strip.
+          inline int meterFrame(float db) { return mpc::clamp((int)std::floor((db - kMeterLo) / 2.0f + 0.5f), 0, 33); }
+
+          } // namespace sy
+
+          #endif
+          STEOF
+          mkdir -p "$(dirname "make_silver.py")"
+          cat > "make_silver.py" <<'STEOF'
+          #!/usr/bin/env python3
+          """Syn Track - brushed silver / gunmetal skin (gltchsqnz design language).
+
+          The Syntakt version of Syn Track, drawn by the same code (see Syn Host's make_silver.py). One page, TRACK: a
+          channel strip (source name, MUTE key, vertical fader with its dB scale, LED meter with peak hold, value, and the
+          pan followed from Syn Host shown on a pan fader image), the Source knob (double-tap for the list), a dark status
+          panel and the Theme switch.
+
+          Helpers marked "copied" are verbatim from Utility Meter 1.2.1's make_silver.py. Painted text is pre-rendered
+          Poppins Bold (title 30.75 px, button names 16.5 px, scale numbers 13 px).
+
+          Needs build/params.json first:   python tools/build.py "plugins/Syn Track" --target native
+          Run from anywhere:               python "plugins/Syn Track/make_silver.py"
+
+          Standard library only. Nothing here changes the SDK; the silver theme is registered inside this process.
+          """
+
+          import base64
+          import math
+          import os
+          import shutil
+          import struct
+          import sys
+          import zlib
+
+          HERE = os.path.dirname(os.path.abspath(__file__))
+          SDK = os.path.dirname(os.path.dirname(HERE))          # plugins/<Name>/ -> SDK root
+          sys.path.insert(0, os.path.join(SDK, "tools"))
+
+          import make_ui_kit as K   # noqa: E402
+          import gen_ui             # noqa: E402
+
+          PLUGIN = "track"           # which plugin this skin is for: shared drawing code, two layouts
+          PLUGIN_NAME = "Syn Track"
+          ACCENT = "ff1d5fd6"
+          BTN_OFF = ((70, 120, 215, 255), (36, 78, 170, 255))
+          BTN_ON = ((90, 158, 255, 255), (40, 112, 238, 255))
+          BTN_EDGE_ON = (205, 228, 255, 255)
+          BTN_EDGE_OFF = (16, 40, 92, 255)
+          LOGO_PLATE = 128
+          LOGO_MARGIN = 26
+          TITLE_GAP = 24
+          TEXT_BLACK = (14, 15, 17)
+          # Names painted under the segment buttons (choice -> text). NORMAL does not fit a 58 px key: NORM.
+          CAPTIONS = {"Light": "LIGHT", "Dark": "DARK", "Ultra": "ULTRA", "Low": "LOW", "Normal": "NORM", "Safe": "SAFE"}
+
+          LOGO = (                  # the gltchsqnz invader, 8 x 7 cells
+              ".#....#.",
+              "..#..#..",
+              ".######.",
+              "##.##.##",
+              "########",
+              ".#....#.",
+              "..#..#..",
+          )
+          SILVER_GREYS = {
+              "bg":         "ffc4c7cd",   # page colour
+              "body":       "ffb4b8bf",   # knob / button body
+              "bodyLight":  "fff0f1f4",   # lit edge
+              "bodyDark":   "ff6f737b",   # shaded edge, grooves
+              "track":      "ff7c8089",   # unfilled arc / fader groove
+              "outline":    "ff25272b",
+              "pointer":    "ff1e2023",   # dark pointer on the light knob face
+              "thumb":      "ffd0d3d8",
+              "thumbLight": "fff4f5f7",
+              "thumbDark":  "ff9a9ea6",
+              "ledOff":     "ff9a9ea6",
+              "textOn":     "ff111214",
+          }
+          THEMES = {
+              "Light": {
+                  "text": (14, 15, 17), "muted": (61, 65, 72), "greys": dict(SILVER_GREYS),
+                  "face": 188, "bezel": ((96, 100, 108, 255), (236, 238, 242, 255)),
+                  "panel": ((214, 217, 222, 255), (196, 199, 205, 255)), "amp": 7.0,
+                  "labelText": "ff16181b", "labelMuted": "ff3d4148",
+                  "strong": "ff1450c4", "sep": ((160, 164, 172), (232, 234, 238)),   # readings panel
+              },
+              "Dark": {
+                  "text": (244, 246, 250), "muted": (150, 156, 166),
+                  "greys": {"bg": "ff42464d", "body": "ff4a4e56", "bodyLight": "ff9aa0aa", "bodyDark": "ff16181c",
+                            "track": "ff24272c", "outline": "ff08090b", "pointer": "fff4f6fa", "thumb": "ff6a6f78",
+                            "thumbLight": "ff9aa0aa", "thumbDark": "ff4a4e56", "ledOff": "ff9a9ea6", "textOn": "fff4f6fa"},
+                  "face": 104, "bezel": ((18, 19, 22, 255), (118, 123, 132, 255)),
+                  "panel": ((62, 66, 73, 255), (52, 55, 61, 255)), "amp": 8.5,
+                  "labelText": "fff4f6fa", "labelMuted": "ffb9bec7",
+                  "strong": "ff6aa8ff", "sep": ((36, 38, 43), (84, 89, 97)),
+              },
+          }
+          THEME_ORDER = ("Light", "Dark")
+          DARK_PREFIX = "dark_"
+          DARK_KIT = ("knob_uni", "knob_bi", "fader_h_uni", "fader_h_bi", "toggle_on", "toggle_off")
+          THEME = THEMES["Light"]
+
+
+          def set_theme(name):
+              """Point the drawing code at a theme (text colours, greys, knob faces, panels, brushing)."""
+              global THEME, TEXT_BLACK
+              THEME = THEMES[name]
+              TEXT_BLACK = THEME["text"]
+              K.GREYS.update(THEME["greys"])
+
+
+          THEME_PAGE = "MAIN" if PLUGIN == "host" else "TRACK"
+          THEME_SLOT = (21, 470)                  # the Theme switch (no Q-Link), bottom left
+
+          LCD = (21, 24, 30)
+          LCD_TEXT = "fff0f5ff"
+          LCD_MUTED = "ff8fb4f0"
+
+          # Pre-rendered text (Poppins Bold, SIL OFL), 8-bit alpha, zlib + base64.
+          # key: (width, height, baseline row, data).
+          TEXT_MASKS = {
+              'num:R': (9, 9, 9, 'eNpj+P///7/nE7kZGP7/v3/99/85IIYLQ/L/j2AGc/3/lyAGCNSBGM///89gADE8rv5vBjNc3P//1ITo2vr/ECMA0KsuzQ=='),
+              'num:L': (6, 9, 9, 'eNpj+P/fhYGBgThy54IFQPL///8AUooYwQ=='),
+              'title': (156, 32, 24, 'eNrNV0lMFEEUrRlAMKjgFgmCuBsvhnjBeAFxictFExeC4MIBY4hENFECIqi4I8Y5mIiJXlxBoyTEiAoCAq64YRQVZMcFGFZhWIax61X1NtNG4pjYdanXv/7yqvv/X9WE6GXY6Agjuhza3PwTHzRZeupzYr3/3qly/DtuLql9otP2LTrjdk3pdq+uuIWr3Frn64nbQ8jM+c8GAC4SUk7n3jFsORbShaLlqtuNfV9vrVB5yKHjJRQAc6Q4/mc+J1INw/o7zX11WYtJmJK7z77i1oG2l+lz7bi5lYlMzHQu9CQkoIKiakJisBTFLJ5S/JpbRlzhb+aCi/2uVVF5nGDBd4rwNOYeNzsXrtCK7uHSIZO7itsxoBcehPykYBtdXFcsjAeCqy4qyoeDWdCL5pZfpM92chjcEjtt4DbylWT2TtY6q0iC3BEKbsFWCloCBBHUbxqUcc4h8/woTEH5ejoklXXOn7lZbIzbSa183KySHJe5edfSeXAJVUqFLG+pUY4TCNEeCj9RZJITvrGgUfvFaXCzMW5+gwC9j4osMrdxnUB198HE1u8vcbuq6Bdjq5hBgylICvSYCt4KIAhLc6VoCQZiSAJ6OmxucWzzk4TkL5C47QQ4YSTGQ0AHRG6RmG5wP1Oei37eb3djok14nEeISco8SAqwWoR8GAa3gpAJAs6jsAll7/1N1MqlcxWtKOPZS8JI4DbxHSAySjoYIktFduUzIfFowa6I63c6r5WisTcdj4T4M7c3rsCVzBdGmqiFzDji2N9Qux2qZA7YVTyEtfqJso8G4wqkmKtkGY7FjVoNVqtOGe6mmB+GW0Wtfqk7OLbwodX2TWBaFhZO42EmmIZe4pWm7tphw+QWyTA60lYtbtHa3KzLHA+N83ShgmF0y0y65QHfv+XGzx+UerrdN22i82FHbvjW5ulc1NItjB0UbcMHZ9I10i5uECe5YZs/xlLopa6FStRCxjVhJHGb6Bq0CE/FtuoFpl5PKKrh9dEgcgt1ltsOPBT6qHoIayxHhR7C+muyaBOCbMpkpibW/B4Xsm54nXtP5tQ+EGe5+bJLhKWwqFfuveORhbZa3nv7Jks2p1gvYTXQozo9FhCVR1us09zIUa0zK0olOSjbuOMQtS6H6ap+hdJ+KdhNPHd7Oc/No0xyXy5rZSiiZrsqbALBxzwDWos+ijpdMXKwJZBkEOe5kdGad6QY8Xi1prmpbBLYNtjZMGLD5Yo2S+3DOB9FsBBoBP4LbsQQdre1vy7T7m7pm1xiHmwvS5ttZ+NSApj1+ytyNl0v1eXf4gzc8CJ0yQ2tpdldj9S80H+O6fK17UYBTdUjNZdq/NHp8rWtRRWv1CW3YvzxGf8zi1/WUzvq'),
+              'cap:LIGHT': (47, 11, 11,
+                  "eNpj+P//AQMIQGmNGfe+P9kVwAgXePD/P4gNBQyoyiO+QYTnMhGjXOf7//9LMupe//+fiKI8Jibm///XQBJV+fz//ytALsrI8EJR"
+                  "jnAsivJH//9ygIyCmAN3AS7lP/6/hDmUGOWP/v/jRigHOTbmNR7lC/7/bwCy2U7+f4fT7Y8lJCR4IFzdH///r8spOPv/fzlO5SDQ"
+                  "AOVGfYfw5zERpZxBe/b9H6+3+TIwYFcOADhGB3I="),
+              'cap:DARK': (47, 11, 11,
+                  "eNpNkcErREEAxmdzeEJRij1RDhLZzT+gjVIOwkFRmwvltBwdHChxcduVciQX7UFcbMmRctjYg4strBTtWhfba7Hez8y8ee/tHGa+"
+                  "vn7zzTczAjnsh1SvcMclvDYooXw+MyNaPsv5GA6MLXfMabrbkXrcx8GZMvgqXFlKl+KJM6hGFLShkLSLl+Lze5Bz8bE/Ch3+Sdv6"
+                  "JBF64jHDd7vvf2Br2VPmKyJ8u8XhRS6jsBmHZS89BXdKvudwJkWAiyJVOR9BX3OF26B7bcLIa1GHN8lqQrTa3IfDpzDk4dlhjbxl"
+                  "Ya0OX9fdl0wkSe0P1sg3ukhXEWfae4HEiXyZqBA3Hl62dEwStkxi7JdKNOhozwrRDxcqYR9mNNNW5GfAFFiBQqeL2/ld9as7sKDw"
+                  "GJy7zKL8m5Dpeyiva/0DKTIZgg=="),
+              'cap:MUTE': (45, 11, 11,
+                  "eNpj+P///xQGEJgIZDEw/P//AMQBU/9hgAGJ/sQDlOZ8T5zi/5lA6aT/GIpjYmL+/38NJBkgVAxY8WWg9ClMxQxYuB///LdlMP7/"
+                  "5xM+xSDQAOJu+b+cYc7/rQ+IUhz0/5fal//BYMV//j8GSjL//38HVTHIzXogLuur/zf/v2YDK374/48YA4PZ///7sbv5AUMf0I4J"
+                  "DGDFwNC+kFPy6P//bEyTY8BcbaBiPYhioRsQ9+1gxXTzfwj35P8zDBDFDLwtV799PJ7FzIBFMQBLlRFV"),
+              'num:6': (8, 9, 9,
+                  "eNpjYCi4++thFSND3P//j//9T2M4/L+Pwa8miOHD/87bH9eKMvz+/+/e3/8rGJ79z2XI+f+OYe//HDAd/v/v3b//pzIwlN799ayb"
+                  "AwD3XCrk"),
+              'num:0': (9, 9, 9,
+                  "eNoVyyEOQGAAhuF3AklwCE4hmi7YBIXLSFxAcQfuQjSGKvLP9qE/DxTjvdc2RNL2qIJBLZlOh1UpnhRwKcaSQhYluJJPr478N9+a"
+                  "zb8oJ3M0Ni+SuSks"),
+              'num:12': (13, 9, 9,
+                  "eNpr+P//vwsD5+RXn49aMGRdAXFm/P/89v9rHgYGEOftf0OF///NIRxpGUbt//8lIRwGBs4j/xczQDlc2/6f5IdyFM7/38THwAAz"
+                  "4P/VK1csIJz/YOACAHoEOnE="),
+              'num:24': (16, 9, 9,
+                  "eNpj4Jz86vNRCwYgmP7/vwsDw4z/n9/+f83DwOD7H8x/+99Q4f9/cwaJV2fBfGkZRu3//yUZt/8xBvMZGDiP/F/MkP+/nwHC59r2"
+                  "/yQ/w/f/d678/3//CoPC+f+b+BiAchAANO//1StXwBaC1UOEXWB8AAziShU="),
+              'num:INF': (13, 9, 9,
+                  "eNpjEJr75E4Xt9D0Rzd6uBl2/weCU1dB5Ayx///N9B///79cKPb/S5H//9XF9gBF2YP+f2A4+f/Pv/+nv/z/9e//bAa5De/fTGDT"
+                  "3vL5/XRuBuIAAG+9Mt0="),
+          }
+
+
+          # --------------------------------------------------------------------------------------------
+          # Copied verbatim from Utility Meter 1.2.1's make_silver.py
+          # --------------------------------------------------------------------------------------------
+          def h01(n):
+              """Integer hash -> 0..1."""
+              n = (int(n) * 0x9E3779B1) & 0xFFFFFFFF
+              n ^= n >> 15
+              n = (n * 0x85EBCA77) & 0xFFFFFFFF
+              n ^= n >> 13
+              return (n & 0xFFFF) / 65535.0
+
+
+          def streak(x, y, seed):
+              """About -1.2 .. +1.2: long thin horizontal brush lines, broken into short runs."""
+              row = h01(int(y) * 977 + seed)
+              run = h01(int(y) * 131 + (int(x) // 41) * 7919 + seed + 5)
+              fine = h01(int(x) * 31 + int(y) * 1009 + seed + 11)
+              return (row - 0.5) * 1.2 + (run - 0.5) * 0.9 + (fine - 0.5) * 0.25
+
+
+          def clamp8(v):
+              return max(0, min(255, int(round(v))))
+
+
+          def shade(c, d):
+              return (clamp8(c[0] + d), clamp8(c[1] + d), clamp8(c[2] + d), c[3])
+
+
+          def brushed(y0, y1, c0, c1, seed, amp=7.0):
+              """Vertical gradient c0 -> c1 with horizontal brushing on top."""
+              base = K.vgrad(y0, y1, c0, c1)
+              return lambda px, py: shade(base(px, py), streak(px, py, seed) * amp)
+
+
+          def turned(cx, cy, radius, seed=3):
+              """Turned-aluminium knob face: concentric brush lines and a two-lobed highlight."""
+              light = -0.75 * math.pi
+
+              def f(px, py):
+                  dx, dy = px - cx, py - cy
+                  rad = math.hypot(dx, dy)
+                  lobes = math.cos(2.0 * (math.atan2(dy, dx) - light))
+                  ring = h01(int(rad * 2.4) + seed * 101) - 0.5
+                  fine = h01(int(px * 13) + int(py * 29) * 7 + seed) - 0.5
+                  lum = THEME["face"] + (30 if THEME["face"] > 150 else 34) * lobes * (0.35 + 0.65 * min(1.0, rad / radius)) + ring * 16 + fine * 4
+                  return (clamp8(lum), clamp8(lum + 1), clamp8(lum + 4), 255)   # a touch cool
+              return f
+
+
+          def knob_static(size, th):
+              c = K.Canvas(size, size)
+              cx = cy = size / 2.0
+              r = size / 2.0
+              ring_out, ring_in = r - 1.0, r - max(4.0, size * 0.1)
+              body_r = ring_in - max(3.0, size * 0.07)
+              K.arc(c, cx, cy, ring_in, ring_out, -K.SWEEP / 2.0, K.SWEEP / 2.0, th["track"])
+              K.circle(c, cx, cy + 1.5, body_r + 1.0, K.with_alpha(th["outline"], 150))
+              K.circle(c, cx, cy, body_r, K.light_rim(cx, cy, th["bodyLight"], th["bodyDark"]))
+              face_r = body_r - max(1.5, size * 0.035)
+              K.circle(c, cx, cy, face_r, turned(cx, cy, face_r))
+              return c, (cx, cy, ring_in, ring_out, body_r, face_r)
+
+
+          def fader_cap(g, th):
+              w, h = g["cap_len"], g["cap_th"]
+              c = K.Canvas(w + 2, h + 4)
+              K.rrect(c, 1, 3, w, h, 5.0, K.with_alpha(th["outline"], 170))
+              K.rrect(c, 1, 1, w, h, 5.0, brushed(1, 1 + h, th["thumbLight"], th["thumbDark"], 23, 6.0))
+              K.rrect_outline(c, 1, 1, w, h, 5.0, 1.0, K.with_alpha(th["outline"], 180))
+              cx = 1 + w / 2.0
+              K.capsule(c, cx, 1 + h * 0.28, cx, 1 + h * 0.72, 2.0, th["accentDark"])
+              K.capsule(c, cx, 1 + h * 0.28, cx, 1 + h * 0.72, 1.4, th["accent"])
+              return c
+
+
+          def render_button(th, on, w=120, h=44, led=True):
+              """Blue brushed key: deep blue at rest, bright lit blue when selected."""
+              c = K.Canvas(w, h)
+              rad = 8.0
+              K.rrect(c, 1, 3, w - 2, h - 4, rad, K.with_alpha(th["outline"], 150))
+              top, bottom = BTN_ON if on else BTN_OFF
+              K.rrect(c, 1, 1, w - 2, h - 4, rad, brushed(1, h - 3, top, bottom, 17, 6.0))
+              K.rrect_outline(c, 1, 1, w - 2, h - 4, rad, 2.0 if on else 1.0, BTN_EDGE_ON if on else BTN_EDGE_OFF)
+              if on and not led:
+                  K.rrect(c, 10, h - 9, w - 20, 3, 1.5, BTN_EDGE_ON)
+              if led:
+                  lx, ly, lw, lh = 11, (h - 4) / 2.0 + 1 - 9, 6, 18
+                  if on:
+                      K.rrect(c, lx - 3, ly - 3, lw + 6, lh + 6, 6.0, th["accentGlow"])
+                  K.rrect(c, lx, ly, lw, lh, 3.0, BTN_EDGE_ON if on else th["ledOff"])
+              return c.rows(), w
+
+
+          def text_style(colour, height, style="Regular", just="left verticallyCentred"):
+              return gen_ui.obj(("version", 1),
+                                ("font", gen_ui.obj(("version", 1), ("name", gen_ui.FONT_NAME), ("style", style),
+                                                    ("height", float(height)))),
+                                ("colour", colour), ("justification", just), ("case", "Original"))
+
+
+          def label(name, kind, hname, bounds, colour, height, style="Regular", just="left verticallyCentred",
+                    text=None, visible=None):
+              """A Label bound straight to a handle (kind Name / Value), or fixed text (kind Text).
+              visible: an extra handle (e.g. IndexedEnabling/...) that hides the label while it is invalid."""
+              pairs = [("version", 1), ("textStyle", text_style(colour, height, style, just)), ("type", kind),
+                       ("handleName", hname)]
+              if text is not None:
+                  pairs.append(("text", text))
+              return gen_ui.entry(name, "Label", gen_ui.Obj(pairs), bounds, "No", "Hide" if visible else "Show", "Always",
+                                  invalidating=[visible] if visible else None)
+
+
+          def filmstrip(name, image, frames, hname, bounds, visible=None):
+              data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", image),
+                                ("numFrames", frames), ("handleName", hname))
+              return gen_ui.entry(name, "Image", data, bounds, "No", "Show", "Always",
+                                  invalidating=[visible] if visible else None)
+
+
+          def picture(name, image, bounds):
+              data = gen_ui.obj(("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", image))
+              return gen_ui.entry(name, "Image", data, bounds, "No", "Show", "Always")
+
+
+          def write_png_rgba(path, width, rows):
+              def chunk(tag, data):
+                  body = tag + data
+                  return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+              raw = b"".join(b"\0" + bytes(r) for r in rows)
+              png = b"\x89PNG\r\n\x1a\n"
+              png += chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows), 8, 6, 0, 0, 0))
+              png += chunk(b"IDAT", zlib.compress(raw, 9))
+              png += chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+
+          def canvas_rows(c):
+              return [bytearray(r) for r in c.rows()]
+
+
+          def draw_logo():
+              """The invader on a black plate (a canvas with room for the drop shadow), LOGO_PLATE px square.
+              Cell geometry is measured from the supplied 512 px logo and scaled."""
+              s = LOGO_PLATE / 512.0
+              pad, size = 6, LOGO_PLATE
+              c = K.Canvas(size + 2 * pad, size + 2 * pad)
+              rad = size * 0.11
+              K.rrect(c, pad, pad + 3, size, size, rad, (0, 0, 0, 110))
+              K.rrect(c, pad, pad, size, size, rad, K.vgrad(pad, pad + size, (24, 25, 28, 255), (2, 2, 3, 255)))
+              K.rrect_outline(c, pad, pad, size, size, rad, 1.0, (112, 116, 124, 255))
+              for r, line in enumerate(LOGO):
+                  for col, ch in enumerate(line):
+                      if ch == "#":
+                          K.rrect(c, pad + (85 + 43.57 * col) * s, pad + (99 + 43.0 * r) * s, 37 * s, 37 * s, 1.0,
+                                  (248, 250, 253, 255))
+              return c, pad
+
+
+          def blend_canvas(rows, canvas, x0, y0):
+              for y in range(canvas.h):
+                  if not 0 <= y0 + y < len(rows):
+                      continue
+                  row = rows[y0 + y]
+                  for x in range(canvas.w):
+                      r, g, b, a = canvas.px[y * canvas.w + x]
+                      if a <= 0.0:
+                          continue
+                      i = (x0 + x) * 4
+                      row[i] = clamp8(row[i] + (r - row[i]) * a)
+                      row[i + 1] = clamp8(row[i + 1] + (g - row[i + 1]) * a)
+                      row[i + 2] = clamp8(row[i + 2] + (b - row[i + 2]) * a)
+
+
+          def text_size(name):
+              w, h, baseline, _ = TEXT_MASKS[name]
+              return w, h, baseline
+
+
+          def blend_text(rows, name, x0, y0, colour, alpha_rows=False):
+              """Paint a pre-rendered mask. alpha_rows: the target is transparent, so write colour + alpha."""
+              w, h, _baseline, packed = TEXT_MASKS[name]
+              alpha = zlib.decompress(base64.b64decode(packed))
+              for yy in range(h):
+                  if not 0 <= y0 + yy < len(rows):
+                      continue
+                  row = rows[y0 + yy]
+                  for xx in range(w):
+                      a = alpha[yy * w + xx] / 255.0
+                      if a <= 0.0:
+                          continue
+                      i = (x0 + xx) * 4
+                      if alpha_rows:
+                          row[i], row[i + 1], row[i + 2] = colour[0], colour[1], colour[2]
+                          row[i + 3] = max(row[i + 3], clamp8(a * 255))
+                      else:
+                          for k in range(3):
+                              row[i + k] = clamp8(row[i + k] + (colour[k] - row[i + k]) * a)
+
+
+          def text_at(rows, key, cx, baseline_y, colour, align="centre"):
+              w, _h, b = text_size(key)
+              x = int(round(cx - w / 2.0)) if align == "centre" else (int(round(cx - w)) if align == "right" else int(cx))
+              blend_text(rows, key, x, int(round(baseline_y)) - b, colour)
+
+
+          def fill_rows(rows, x, y, w, h, colour):
+              for yy in range(max(0, y), min(len(rows), y + h)):
+                  row = rows[yy]
+                  for xx in range(max(0, x), min(len(row) // 4, x + w)):
+                      i = xx * 4
+                      row[i], row[i + 1], row[i + 2] = colour[0], colour[1], colour[2]
+
+
+          def panel(rows, box, fill, radius=12.0, bezel=True):
+              """A recessed panel: dark bevel + shadow, then the face."""
+              x, y, w, h = box
+              c = K.Canvas(w + 8, h + 8)
+              K.rrect(c, 3, 5, w, h, radius + 1, (0, 0, 0, 70))                 # shadow
+              if bezel:
+                  K.rrect(c, 4, 4, w, h, radius, K.vgrad(4, 4 + h, THEME["bezel"][0], THEME["bezel"][1]))
+                  K.rrect(c, 6, 6, w - 4, h - 4, radius - 2, fill)
+              else:
+                  K.rrect(c, 4, 4, w, h, radius, fill)
+              blend_canvas(rows, c, x - 4, y - 4)
+
+
+          def brushed_rows(w, h, seed):
+              base = K.parse_argb(THEME["greys"]["bg"])
+              amp = THEME["amp"]
+              sheen = [7 * math.sin(x / 190.0 + 0.6) + 4 * math.sin(x / 53.0) + 5 * math.sin(x / 611.0) for x in range(w)]
+              runs = w // 41 + 2
+              rows = []
+              for y in range(h):
+                  fall = -((y / float(h)) - 0.5) * 8.0                  # slightly lighter at the top
+                  row_n = (h01(y * 977 + seed) - 0.5) * 1.2 * amp
+                  run_n = [(h01(y * 131 + k * 7919 + seed + 5) - 0.5) * 0.9 * amp for k in range(runs)]
+                  row = bytearray(w * 4)
+                  for x in range(w):
+                      fine = (h01(x * 31 + y * 1009 + seed + 11) - 0.5) * 0.25 * amp
+                      d = sheen[x] + fall + row_n + run_n[x // 41] + fine
+                      i = x * 4
+                      row[i] = clamp8(base[0] + d)
+                      row[i + 1] = clamp8(base[1] + d)
+                      row[i + 2] = clamp8(base[2] + d * 1.05)
+                      row[i + 3] = 255
+                  rows.append(row)
+              return rows
+
+
+          def draw_logo_and_title(rows, w, h):
+              logo, pad = draw_logo()
+              plate_x = w - LOGO_MARGIN - LOGO_PLATE
+              plate_y = h - LOGO_MARGIN - LOGO_PLATE
+              blend_canvas(rows, logo, plate_x - pad, plate_y - pad)
+              # title, to the left of the logo, its baseline level with the bottom of the invader artwork
+              tw, th, tb = text_size("title")
+              art_bottom = plate_y + int(round((99 + 43.0 * (len(LOGO) - 1) + 37) * LOGO_PLATE / 512.0))
+              blend_text(rows, "title", plate_x - TITLE_GAP - tw, art_bottom - tb, TEXT_BLACK)
+
+
+          def draw_captions(rows, page):
+              for key, cx, baseline_y in caption_spots(page):
+                  if key not in TEXT_MASKS:
+                      print('make_silver: no pre-rendered text for "%s"; that button name is not drawn.' % key)
+                      continue
+                  text_at(rows, key, cx, baseline_y, TEXT_BLACK)
+
+
+          def get_key(o, key):
+              for k, v in o:
+                  if k == key:
+                      return v
+              raise KeyError(key)
+
+
+          def recolour(value, swap):
+              """A copy of a TUI tree with every string in swap replaced (images and label colours)."""
+              if isinstance(value, gen_ui.Obj):
+                  return gen_ui.Obj((k, recolour(v, swap)) for k, v in value)
+              if isinstance(value, list):
+                  return [recolour(v, swap) for v in value]
+              if isinstance(value, str):
+                  return swap.get(value, value)
+              return value
+
+
+          def dark_name(definition):
+              return definition + " dark"
+
+
+          def theme_gate(t):
+              return ["IndexedEnabling/%d/%d/%s" % (t, len(THEME_ORDER), handle("Theme"))]
+
+
+          def theme_background(page):
+              """The page background: a two-frame film strip (Light, Dark) bound to Theme, drawn first."""
+              data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", page.background),
+                                ("numFrames", len(THEME_ORDER)), ("handleName", handle("Theme")))
+              return gen_ui.entry("background", "Image", data, "0 0 %d %d" % (gen_ui.SCREEN_W, gen_ui.SCREEN_H),
+                                  "No", "Show", "Always")
+
+
+          def theme_caption_spots():
+              """[(text key, centre x, baseline y)] for LIGHT / DARK under the Theme switch."""
+              width, xs = gen_ui.SEGMENTS[2]
+              return [("cap:" + CAPTIONS[choice], THEME_SLOT[0] + x + width / 2.0, THEME_SLOT[1] + SEG_Y + 56)
+                      for choice, x in zip(THEME_ORDER, xs)]
+
+
+          def make_dark_kit(out):
+              """The kit pieces that differ in the Dark theme, as dark_<name>.png (buttons are the same blue keys)."""
+              import tempfile
+              set_theme("Dark")
+              tmp = tempfile.mkdtemp()
+              K.render_kit(tmp, "silver", None, only=list(DARK_KIT), quiet=True)
+              for name in DARK_KIT:
+                  if not os.path.isfile(os.path.join(out, name + ".png")):      # only what the Light skin uses
+                      continue
+                  shutil.copy2(os.path.join(tmp, name + ".png"), os.path.join(out, DARK_PREFIX + name + ".png"))
+              shutil.rmtree(tmp)
+              set_theme("Light")
+
+
+          # --------------------------------------------------------------------------------------------
+          # Syn Host layout (tab coordinates, 1280 x 628)
+          # --------------------------------------------------------------------------------------------
+          # Channel strips: a recessed panel holding the source name, the Mute / Solo keys, a vertical fader with its
+          # dB scale, an LED meter with peak hold, and the value. Every page uses the same grid of 8 strip columns.
+          STRIP_W, STRIP_H, STRIP_GAP = 128, 432, 14
+          STRIP_Y = LOGO_MARGIN                # the same gap from the top as the logo's from the corner (26 px)
+          GRID_X0 = (1280 - (8 * STRIP_W + 7 * STRIP_GAP)) // 2      # 79: the same columns on every page
+          FADER_T, FADER_L = 56, 232          # fader film strip: thickness (width) and length (height), drawn 1:1
+          FADER_CAP = 40                      # cap length along the travel
+          FADER_X = 42                        # fader left edge inside the strip
+          FADER_Y = 98                        # fader top inside the strip
+          FADER_FRAMES = 127
+          NAME_Y, VALUE_Y = 4, 334            # label rows inside the strip
+          KEY_W, KEY_H, KEY_Y = 52, 30, 40    # Mute / Solo keys
+          KEY_XS = (8, 68)
+          # Syn Host / Syn Track: the pan row under the value (the fader is 52 px shorter than Syn Host's, the meter 7 px
+          # a segment, so the strip keeps its size): a horizontal bipolar fader, L / R painted at its ends.
+          PAN_L, PAN_T, PAN_Y = 88, 30, 382
+          PAN_X = (STRIP_W - PAN_L) // 2
+          PAN_DEF, PAN_IMAGE, PAN_FRAMES = "panfader", "sh_pan.png", 127
+          FX_GAP = 80     # MIX 9-12: Tracks 9-12, this gap, Analog FX / Del/Rev; the group centred, 34 px clear of the logo
+          NUM_X = 7                           # numbers: left-aligned in a column starting here
+          NUM_TICK_GAP = 5                    # gap from the widest number ("24", 16 px) to the ticks
+          TICK_X, TICK_W = NUM_X + 16 + NUM_TICK_GAP, 7     # scale ticks: one straight vertical line, all 1 px
+
+          METER_X, METER_W = 106, 12          # LED meter beside the fader
+          METER_SEGS, METER_PITCH, METER_LIT = 33, 7, 5
+          METER_H = METER_SEGS * METER_PITCH
+          METER_Y = FADER_Y + (FADER_L - METER_H) // 2
+          METER_FRAMES = METER_SEGS + 1
+          FADER_LAW = 3.0                     # the plugin's skew: norm = ((dB + 60) / 66) ** 3 (0 dB at 75 %)
+          FADER_MIN, FADER_MAX = -60.0, 6.0
+          SCALE_MARKS = ((6, "6"), (0, "0"), (-6, "6"), (-12, "12"), (-24, "24"), (-60, "INF"))   # no signs; INF = the infinity sign
+
+          if PLUGIN == "host":
+              MIX_PAGES = ("MIX 1-8", "MIX 9-12")
+              MAIN_PAGE = "MAIN"
+              STRIP_PAGES = MIX_PAGES + (MAIN_PAGE,)
+              READOUTS = ("Status", "Latency", "Drift", "Dropouts", "USB", "Device")
+              # Panel fitted to its rows: LCD_PAD at the sides; above and below, LCD_PAD less the space Titillium leaves
+              # round the letters inside a row, so the gap round the text is the same on all four sides.
+              LCD_PAD, LCD_ROW_H, LCD_GLYPH = 16, 36, 17          # 24 px text: ~17 px from cap top to baseline
+              MAIN_STRIPS = 2                                     # Input, Level
+              MAIN_GAP = 42                                       # strips -> status panel
+              LCD_W = 2 * STRIP_W + STRIP_GAP
+              MAIN_X0 = (1280 - (MAIN_STRIPS * STRIP_W + (MAIN_STRIPS - 1) * STRIP_GAP + MAIN_GAP + LCD_W)) // 2   # centred
+              LCD_VPAD = LCD_PAD - (LCD_ROW_H - LCD_GLYPH) // 2
+              LCD_H = 2 * LCD_VPAD + 6 * LCD_ROW_H
+              MAIN_COL_H = LCD_H + 16 + gen_ui.SLOT_H             # panel + Buffer, centred beside the strips
+              LCD_BOX = (MAIN_X0 + MAIN_STRIPS * (STRIP_W + STRIP_GAP) - STRIP_GAP + MAIN_GAP,
+                         STRIP_Y + (STRIP_H - MAIN_COL_H) // 2, LCD_W, LCD_H)
+              BUFFER_SLOT = (LCD_BOX[0] + (LCD_BOX[2] - 278) // 2, LCD_BOX[1] + LCD_BOX[3] + 16)   # under the panel
+              BADGE = (6, KEY_Y - 4, STRIP_W - 12, 60)            # covers the keys and their names while routed
+          else:
+              MIX_PAGES = ()
+              MAIN_PAGE = "TRACK"
+              STRIP_PAGES = (MAIN_PAGE,)
+              # The strip, the Source knob and the status panel, centred on the page as one group; the panel fits its text
+              # ("No Syn Host" is the longest) with the same gap on all four sides.
+              LCD_PAD, LCD_ROW_H, LCD_GLYPH = 16, 40, 21          # 30 px text: ~21 px from cap top to baseline
+              LCD_VPAD = LCD_PAD - (LCD_ROW_H - LCD_GLYPH) // 2
+              LCD_W, LCD_H = 220, 2 * LCD_VPAD + LCD_ROW_H
+              TRACK_GAP = 42
+              COL_W = gen_ui.SLOT_W                                             # the right-hand column: knob slot, panel
+              TRACK_X0 = (1280 - (STRIP_W + TRACK_GAP + COL_W)) // 2
+              LCD_GAP = 6                                                       # knob slot -> panel
+              COL_H = gen_ui.SLOT_H + LCD_GAP + LCD_H
+              SOURCE_SLOT = (TRACK_X0 + STRIP_W + TRACK_GAP, STRIP_Y + (STRIP_H - COL_H) // 2)
+              LCD_BOX = (SOURCE_SLOT[0] + 15, SOURCE_SLOT[1] + gen_ui.SLOT_H + LCD_GAP, LCD_W, LCD_H)   # under the knob
+              READOUTS = ("Status",)
+          GRID_GAP = gen_ui.SLOT_X[1] - gen_ui.SLOT_X[0] - gen_ui.SLOT_W      # the grid's normal gap (42 px)
+          SEG_Y = 46          # top of the segment buttons inside their slot (the SDK uses 54); leaves room for the names below
+
+          VFADER_DEF = "vfader"
+          KEY_DEF = "dhkey"
+          VFADER_IMAGE = "dh_vfader.png"
+          METER_IMAGE, HOLD_IMAGE = "dh_meter.png", "dh_hold.png"
+          KEY_ON, KEY_OFF = "dh_key_on.png", "dh_key_off.png"
+          BADGE_IMAGE = "dh_badge.png"
+
+
+          def is_strip_page(page):
+              return page.name in STRIP_PAGES
+
+
+          def is_strip(ctl):
+              """Faders are channel strips; other controls (Syn Track's Source) are normal slots."""
+              return ctl.param is not None and ctl.param.kind == "float"
+
+
+          def strip_positions(page):
+              """[(control index, x, y)] for the channel strips of a page: columns of the shared grid, left to right."""
+              idx = [i for i, c in enumerate(page.controls) if c.widget != "empty" and is_strip(c)]
+              if PLUGIN == "track":
+                  x0 = TRACK_X0
+              elif page.name == MAIN_PAGE:
+                  x0 = MAIN_X0
+              elif page.name == MIX_PAGES[1]:
+                  # Tracks 9-12, FX_GAP, Analog FX and Del/Rev, centred on the page
+                  x0 = (1280 - (len(idx) * STRIP_W + (len(idx) - 2) * STRIP_GAP + FX_GAP)) // 2
+                  return [(i, x0 + j * (STRIP_W + STRIP_GAP) + (FX_GAP - STRIP_GAP if j >= 4 else 0), STRIP_Y)
+                          for j, i in enumerate(idx)]
+              else:
+                  x0 = GRID_X0
+              return [(i, x0 + j * (STRIP_W + STRIP_GAP), STRIP_Y) for j, i in enumerate(idx)]
+
+
+          def slot_positions(page):
+              """[(control index, x, y)]: the channel strips, plus Syn Track's Source knob."""
+              out = strip_positions(page)
+              for i, c in enumerate(page.controls):
+                  if c.widget != "empty" and not is_strip(c):
+                      out.append((i, SOURCE_SLOT[0], SOURCE_SLOT[1]))
+              return out
+
+
+          def strip_keys(param_name):
+              """[(key param name, x offset)] for a strip: Mute and Solo on Syn Host's sources, Mute on Syn Track."""
+              if PLUGIN == "host":
+                  if param_name == "Level":
+                      return []
+                  return [("Mute " + param_name, KEY_XS[0]), ("Solo " + param_name, KEY_XS[1])]
+              return [("Mute", (STRIP_W - KEY_W) // 2)]
+
+
+          def strip_meters(param_name):
+              """(meter handle name, hold handle name) shown beside a strip's fader."""
+              if PLUGIN == "host":
+                  suffix = "Out" if param_name == "Level" else param_name
+                  return "Meter " + suffix, "Hold " + suffix
+              return "Meter", "Hold"
+
+
+          SEG_ORDER = {}
+          SEG_ORDER_PARAM = {}
+
+
+          def seg_order(n):
+              return SEG_ORDER.get(n, list(range(n)))
+
+
+          def radio_component(style, overlay_name, n):
+              """gen_ui.radio_component with the segment buttons raised to SEG_Y so their names fit inside the slot."""
+              width, xs = gen_ui.SEGMENTS[n]
+              children = [gen_ui.focus_child(style),
+                          gen_ui.entry("name", "Label", gen_ui.label_data("Name", style["muted"], 24.0), "15 8 248 34",
+                                       "No", "Show", "Always")]
+              for i, x in sorted(zip(seg_order(n), xs)):
+                  children.append(gen_ui.entry("seg %d" % i, "Button",
+                                               gen_ui.button_data("seg%d_on.png" % n, "seg%d_off.png" % n, i, n),
+                                               "%d %d %d 40" % (x, SEG_Y, width), "No", "Show", "Always"))
+              return gen_ui.component_definition(gen_ui.control_actions(overlay_name, double_click=False), children,
+                                                 "00000000")
+
+
+          def vfader_component(style):
+              """A channel strip's fader: source name (Syn Host; Syn Track shows its Source instead, as a tab label),
+              vertical film-strip fader (vertical drag), value. Double-tap: knob overlay. The keys and meter are separate
+              entries of the tab (their own parameters)."""
+              light = THEMES["Light"]
+              name = [label("name", "Name", "Data", rect(4, NAME_Y, STRIP_W - 8, 34), light["labelMuted"], 24,
+                            "SemiBold", "horizontallyCentred verticallyCentred")] if PLUGIN == "host" else []
+              children = [gen_ui.entry("focus", "Focus", gen_ui.focus_data(style["accent"]), rect(0, 0, STRIP_W, STRIP_H),
+                                       "No", "Show", "WhenFocussed")] + name + [
+                          gen_ui.entry("fader", "Knob", gen_ui.knob_filmstrip_data(VFADER_IMAGE, FADER_FRAMES),
+                                       rect(FADER_X, FADER_Y, FADER_T, FADER_L), "No", "Show", "Always"),
+                          label("value", "Value", "Data", rect(4, VALUE_Y, STRIP_W - 8, 40), light["labelText"], 28,
+                                "Regular", "horizontallyCentred verticallyCentred")]
+              return gen_ui.component_definition(gen_ui.control_actions("knob overlay"), children, "00000000")
+
+
+          def key_component():
+              """A Mute / Solo key: a latching Button (the same blue keys in both themes); its name is painted below."""
+              children = [gen_ui.entry("key", "Button", gen_ui.button_data(KEY_ON, KEY_OFF, 1, 1), rect(0, 0, KEY_W, KEY_H),
+                                       "No", "Show", "Always")]
+              return gen_ui.component_definition(gen_ui.control_actions("menu overlay", double_click=False), children,
+                                                 "00000000")
+
+
+          PARAMS = None       # gen_ui.ParamTable, set in main()
+
+
+          def handle(name):
+              return PARAMS.lookup(name, "make_silver").handle
+
+
+          def pan_handle(name):
+              """The pan parameter of a strip (None: no pan row): Syn Host's "Pan Track n", Syn Track's Pan reading."""
+              if PLUGIN == "track":
+                  return handle("Pan")
+              return handle("Pan " + name) if ("Pan " + name) in PARAMS.by_name else None
+
+
+          def pan_component():
+              """Syn Host's pan: a small horizontal bipolar fader (horizontal drag); double-tap: the bipolar overlay."""
+              children = [gen_ui.entry("fader", "Knob", gen_ui.knob_filmstrip_data(PAN_IMAGE, PAN_FRAMES, drag="Horizontal"),
+                                       rect(0, 0, PAN_L, PAN_T), "No", "Show", "Always")]
+              return gen_ui.component_definition(gen_ui.control_actions("knob overlay bipolar"), children, "00000000")
+
+
+          def pan_entries(name, x, y):
+              """Syn Host: the pan fader (themed slot). Syn Track: the followed pan, the same fader image bound to the Pan
+              reading (one per theme; not touchable)."""
+              h = pan_handle(name)
+              if h is None:
+                  return []
+              bx, by = x + PAN_X, y + PAN_Y
+              if PLUGIN == "host":
+                  return themed_slot("Pan " + name, PAN_DEF, h, bx, by, w=PAN_L, h=PAN_T)
+              out = []
+              for t, th in enumerate(THEME_ORDER):
+                  image = PAN_IMAGE if th == "Light" else DARK_PREFIX + PAN_IMAGE
+                  data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", image),
+                                    ("numFrames", PAN_FRAMES), ("handleName", h))
+                  out.append(gen_ui.entry("pan %d" % t, "Image", data, rect(bx, by, PAN_L, PAN_T), "No", "Hide", "Always",
+                                          invalidating=theme_gate(t)))
+              return out
+
+
+          def make_pan_strips(out):
+              """sh_pan.png / dark_sh_pan.png: the pan fader, 127 frames from hard left to hard right, lit from the centre."""
+              for name, path in (("Light", PAN_IMAGE), ("Dark", DARK_PREFIX + PAN_IMAGE)):
+                  set_theme(name)
+                  th = K.make_theme("silver", ACCENT)
+                  g = K.fader_geometry(PAN_L, PAN_T)
+                  g["cap_len"], g["cap_th"] = 18, PAN_T - 6
+                  g["from"], g["to"] = 11.0, PAN_L - 11.0
+                  static, cap = K.fader_static(g, th), K.fader_cap(g, th)
+                  rows = []
+                  for i in range(PAN_FRAMES):
+                      rows.extend(K.fader_frame(static, cap, g, i / (PAN_FRAMES - 1.0), th, True).rows())
+                  write_png_rgba(os.path.join(out, path), PAN_L, rows)
+              set_theme("Light")
+
+
+          def strip_entries(ctl, x, y):
+              """Fader (themed), keys and meter of one channel strip."""
+              e = themed_slot(ctl.param.name, VFADER_DEF, ctl.param.handle, x, y, w=STRIP_W, h=STRIP_H)
+              keys = strip_keys(ctl.param.name)
+              routed = "Routed " + ctl.param.name if PLUGIN == "host" and keys else None
+              for name, kx in keys:
+                  e.append(gen_ui.entry(name, KEY_DEF, gen_ui.obj(("version", 1), ("handleName", "Data")),
+                                        rect(x + kx, y + KEY_Y, KEY_W, KEY_H), "No", "Hide" if routed else "Show", "Always",
+                                        remap=[("Data", handle(name))],
+                                        invalidating=["IndexedEnabling/0/2/%s" % handle(routed)] if routed else None))
+              if routed:                                 # 1.1.1: a Syn Track plays this source: badge over the keys
+                  bx, by, bw, bh = BADGE
+                  data = gen_ui.obj(("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", BADGE_IMAGE))
+                  e.append(gen_ui.entry(routed, "Image", data, rect(x + bx, y + by, bw, bh), "No", "Hide", "Always",
+                                        invalidating=["IndexedEnabling/1/2/%s" % handle(routed)]))
+              if PLUGIN == "track":                     # the strip is titled with the chosen source, in theme colours
+                  for t, th in enumerate(THEME_ORDER):
+                      e.append(label("source name %d" % t, "Value", handle("Source"), rect(x + 4, y + NAME_Y, STRIP_W - 8, 34),
+                                     THEMES[th]["labelMuted"], 24, "SemiBold", "horizontallyCentred verticallyCentred",
+                                     visible=theme_gate(t)[0]))
+              e += pan_entries(ctl.param.name, x, y)
+              meter, hold = strip_meters(ctl.param.name)
+              mb = rect(x + METER_X, y + METER_Y, METER_W, METER_H)
+              e.append(filmstrip(meter, METER_IMAGE, METER_FRAMES, handle(meter), mb))
+              e.append(filmstrip(hold, HOLD_IMAGE, METER_FRAMES, handle(hold), mb))
+              return e
+
+
+          def tab_component(page, style):
+              """The page's strips and controls (button names are painted in the background), the status panel,
+              Buffer (Syn Host) and Theme."""
+              children = [theme_background(page)]                  # Light / Dark strip, drawn first
+              for i, x, y in slot_positions(page):
+                  ctl = page.controls[i]
+                  if is_strip(ctl):
+                      children += strip_entries(ctl, x, y)
+                  else:
+                      children += themed_slot(ctl.param.name, ctl.definition, ctl.param.handle, x, y)
+              if page.name == MAIN_PAGE:
+                  if PLUGIN == "host":
+                      children += themed_slot("Buffer", "radio4", handle("Buffer"), BUFFER_SLOT[0], BUFFER_SLOT[1])
+                  children += themed_slot("Theme", THEME_DEF, handle("Theme"), THEME_SLOT[0], THEME_SLOT[1])
+                  children += status_entries()
+              return gen_ui.component_definition([], children, style["background"])
+
+
+          def status_entries():
+              """The readings on the dark status panel: name (muted) and the plugin's text, one row each."""
+              x, y, w, h = LCD_BOX
+              p = LCD_PAD
+              e = []
+              row_h = LCD_ROW_H
+              for k, name in enumerate(READOUTS):
+                  ry = y + LCD_VPAD + k * row_h
+                  if PLUGIN == "host":
+                      e.append(label("lcd name %d" % k, "Name", handle(name), rect(x + p, ry, 96, row_h), LCD_MUTED, 22))
+                      e.append(label("lcd value %d" % k, "Value", handle(name), rect(x + 108, ry, w - 108 - p, row_h), LCD_TEXT, 24,
+                                     "SemiBold", "right verticallyCentred"))
+                  else:
+                      e.append(label("lcd value %d" % k, "Value", handle(name), rect(x + p, ry, w - 2 * p, row_h), LCD_TEXT, 30,
+                                     "SemiBold", "left verticallyCentred"))
+              return e
+
+
+          def group_rect(boxes):
+              pad = gen_ui.QLINK_PAD
+              x = max(min(b[0] for b in boxes) - pad, 2)
+              y = max(min(b[1] for b in boxes) - pad, 2)
+              x2 = min(max(b[0] + b[2] for b in boxes) + pad, gen_ui.SCREEN_W - 2)
+              y2 = min(max(b[1] + b[3] for b in boxes) + pad, gen_ui.SCREEN_H - 2)
+              return "%d %d %d %d" % (x, y, x2 - x, y2 - y)
+
+
+          def qlink_rects(page, groups="rows"):
+              """One Q-Link rectangle per group of four controls (gen_ui's rows: controls 1-4, 5-8 ...)."""
+              box = {}
+              for i, x, y in slot_positions(page):
+                  ctl = page.controls[i]
+                  if ctl.param is None:
+                      continue
+                  box[i] = (x, y, STRIP_W, STRIP_H) if is_strip(ctl) else (x, y, gen_ui.SLOT_W, gen_ui.SLOT_H)
+              return [group_rect([box[i] for i in box if i // 4 == g]) for g in sorted({i // 4 for i in box})]
+
+
+          _orig_build_qlinks = gen_ui.build_qlinks
+
+
+          def build_qlinks(pages, params, groups="columns"):
+              """As gen_ui; in Program Mode Syn Host's 16 Q-Links are the Track 1-16 faders, Syn Track's Level / Source."""
+              q = _orig_build_qlinks(pages, params, groups)
+              names = (["Track %d" % (n + 1) for n in range(12)] + ["Analog FX", "Del/Rev", "Input", "Level"]
+                       if PLUGIN == "host" else ["Level", "Source"])
+              idx = [int(handle(nm).split()[-1]) for nm in names]
+              for i, (k, _v) in enumerate(q):
+                  if k == "Program Mode Q-Links":
+                      q[i] = (k, gen_ui.Obj(("Q-Link %d" % (n + 1), idx[n] if n < len(idx) else -1) for n in range(16)))
+              return q
+
+
+          def rect(x, y, w, h):
+              return "%d %d %d %d" % (x, y, w, h)
+
+
+          # --------------------------------------------------------------------------------------------
+          # The vertical fader film strip (Light and Dark): the SDK fader geometry with a longer cap, turned upright
+          # --------------------------------------------------------------------------------------------
+          def fader_norm(db):
+              return ((db - FADER_MIN) / (FADER_MAX - FADER_MIN)) ** FADER_LAW
+
+
+          def fader_geo():
+              g = K.fader_geometry(FADER_L, FADER_T)
+              g["cap_len"] = FADER_CAP
+              g["cap_th"] = FADER_T - 8
+              g["from"], g["to"] = FADER_CAP / 2.0 + 2, FADER_L - FADER_CAP / 2.0 - 2
+              g["track_h"] = 10
+              return g
+
+
+          def cap_centre_y(t):
+              """Screen y (inside the fader image) of the cap centre at normalised value t (0 bottom, 1 top)."""
+              g = fader_geo()
+              x = g["from"] + (g["to"] - g["from"]) * t
+              return FADER_L - 1 - x
+
+
+          def vfader_cap(g, th):
+              """Brushed cap with grip lines and the lit index line across its middle."""
+              w, h = g["cap_len"], g["cap_th"]
+              c = K.Canvas(w + 2, h + 4)
+              K.rrect(c, 1, 3, w, h, 5.0, K.with_alpha(th["outline"], 170))
+              K.rrect(c, 1, 1, w, h, 5.0, brushed(1, 1 + h, th["thumbLight"], th["thumbDark"], 23, 6.0))
+              K.rrect_outline(c, 1, 1, w, h, 5.0, 1.0, K.with_alpha(th["outline"], 180))
+              for dx in (-12, -7, 7, 12):                                  # grip ridges (horizontal on screen)
+                  x = 1 + w / 2.0 + dx
+                  K.capsule(c, x, 1 + h * 0.18, x, 1 + h * 0.82, 1.0, K.with_alpha(th["outline"], 90))
+              cx = 1 + w / 2.0
+              K.capsule(c, cx, 1 + h * 0.12, cx, 1 + h * 0.88, 2.0, th["accentDark"])
+              K.capsule(c, cx, 1 + h * 0.12, cx, 1 + h * 0.88, 1.4, th["accent"])
+              return c
+
+
+          def render_vfader(th):
+              g = fader_geo()
+              static = K.fader_static(g, th)
+              cap = vfader_cap(g, th)
+              rows = []
+              for i in range(FADER_FRAMES):
+                  frame = K.fader_frame(static, cap, g, i / (FADER_FRAMES - 1.0), th, False)
+                  rows.extend(K.transpose(frame).rows())
+              return rows
+
+
+          def make_vfader_strips(out):
+              for name, path in (("Light", VFADER_IMAGE), ("Dark", DARK_PREFIX + VFADER_IMAGE)):
+                  set_theme(name)
+                  th = K.make_theme("silver", ACCENT)
+                  write_png_rgba(os.path.join(out, path), FADER_T, render_vfader(th))
+              set_theme("Light")
+
+
+          # --------------------------------------------------------------------------------------------
+          # LED meter (same in both themes): 33 two-dB segments, -60 .. +6 dB; amber from -9 dB, red above 0 dB
+          # --------------------------------------------------------------------------------------------
+          LED_BLUE, LED_AMBER, LED_RED = (70, 150, 255), (255, 186, 40), (255, 66, 58)
+
+
+          def seg_colour(k, lit):
+              top = -60.0 + 2.0 * (k + 1)                 # upper edge of segment k (0 = bottom)
+              c = LED_RED if top > 0.0 else (LED_AMBER if top > -9.0 else LED_BLUE)
+              if lit:
+                  return c + (255,)
+              return (int(c[0] * 0.16 + 20), int(c[1] * 0.16 + 22), int(c[2] * 0.16 + 26), 255)
+
+
+          def make_meter_strips(out):
+              """dh_meter.png: frame f lights segments 0..f-1 (all others dim). dh_hold.png: frame f lights segment f-1
+              only, the rest transparent (drawn over the bar)."""
+              bar, hold = [], []
+              for f in range(METER_FRAMES):
+                  cb, ch = K.Canvas(METER_W, METER_H), K.Canvas(METER_W, METER_H)
+                  for k in range(METER_SEGS):
+                      y = METER_H - (k + 1) * METER_PITCH + (METER_PITCH - METER_LIT) // 2
+                      K.rrect(cb, 1, y, METER_W - 2, METER_LIT, 1.5, seg_colour(k, k < f))
+                      if k == f - 1 and f > 0:
+                          K.rrect(ch, 1, y, METER_W - 2, METER_LIT, 1.5, (255, 255, 255, 255) if k >= METER_SEGS - 3 else seg_colour(k, True))
+                  bar += canvas_rows(cb)
+                  hold += canvas_rows(ch)
+              write_png_rgba(os.path.join(out, METER_IMAGE), METER_W, bar)
+              write_png_rgba(os.path.join(out, HOLD_IMAGE), METER_W, hold)
+
+
+          def make_badge(out):
+              """The SYN TRACK badge shown over a strip's keys while a Syn Track plays its source:
+              a dark LCD plate (the same in both themes) with the name lit in LED blue and a lit lamp."""
+              if PLUGIN != "host":
+                  return
+              _bx, _by, w, h = BADGE
+              c = K.Canvas(w, h)
+              K.rrect(c, 0, 1, w, h - 1, 8.0, (0, 0, 0, 90))
+              K.rrect(c, 0, 0, w, h - 1, 8.0, K.vgrad(0, h, THEMES["Dark"]["bezel"][0], THEMES["Dark"]["bezel"][1]))
+              K.rrect(c, 2, 2, w - 4, h - 5, 6.5, LCD + (255,))
+              K.circle(c, w / 2.0, 15, 7.0, (70, 150, 255, 60))
+              K.circle(c, w / 2.0, 15, 4.0, (120, 185, 255, 255))
+              rows = canvas_rows(c)
+              tw, _th, tb = text_size("badge:SYN TRACK")
+              blend_text(rows, "badge:SYN TRACK", int(round((w - tw) / 2.0)), 44 - tb, (110, 175, 255))
+              write_png_rgba(os.path.join(out, BADGE_IMAGE), w, rows)
+
+
+          def make_keys(out):
+              th = K.make_theme("silver", ACCENT)
+              for on, name in ((True, KEY_ON), (False, KEY_OFF)):
+                  rows, w = render_button(th, on, KEY_W, KEY_H, led=False)
+                  write_png_rgba(os.path.join(out, name), w, rows)
+
+
+          # --------------------------------------------------------------------------------------------
+          # Page backgrounds
+          # --------------------------------------------------------------------------------------------
+          def draw_strip(rows, x, y, keys, pan=False):
+              """A recessed channel-strip panel: the dB scale (numbers in a straight column), the meter well, and the
+              names under the keys."""
+              panel(rows, (x, y, STRIP_W, STRIP_H), K.vgrad(y, y + STRIP_H, THEME["panel"][0], THEME["panel"][1]), 12.0)
+              for db, key in SCALE_MARKS:
+                  yy = y + FADER_Y + cap_centre_y(fader_norm(db))
+                  yi = int(round(yy))
+                  fill_rows(rows, x + TICK_X, yi, TICK_W, 1, THEME["muted"])         # tick: the same x for every mark
+                  w, hh, _b = text_size("num:" + key)
+                  blend_text(rows, "num:" + key, x + NUM_X, int(round(yy - hh / 2.0)), THEME["muted"])
+              if pan:                                   # L / R at the ends of the pan fader
+                  cy = y + PAN_Y + PAN_T / 2.0
+                  for key, cx in (("num:L", x + PAN_X - 3), ("num:R", x + PAN_X + PAN_L + 3)):
+                      w, hh, _b = text_size(key)
+                      blend_text(rows, key, int(round(cx - w / 2.0)), int(round(cy - hh / 2.0)), THEME["muted"])
+              panel(rows, (x + METER_X - 3, y + METER_Y - 4, METER_W + 6, METER_H + 8), LCD + (255,), 4.0)
+              for name, kx in keys:
+                  cap = "cap:" + ("MUTE" if name.startswith("Mute") else "SOLO")
+                  text_at(rows, cap, x + kx + KEY_W / 2.0, y + KEY_Y + KEY_H + 18, TEXT_BLACK)
+
+
+          def draw_lcd(rows):
+              panel(rows, LCD_BOX, LCD + (255,))
+
+
+          def caption_spots(page):
+              """[(text key, centre x, baseline y)] for the names under the Buffer and Theme switches."""
+              if page.name != MAIN_PAGE:
+                  return []
+              spots = []
+              if PLUGIN == "host":
+                  width, xs = gen_ui.SEGMENTS[4]
+                  for choice, x in zip(("Ultra", "Low", "Normal", "Safe"), xs):
+                      spots.append(("cap:" + CAPTIONS[choice], BUFFER_SLOT[0] + x + width / 2.0, BUFFER_SLOT[1] + SEG_Y + 56))
+              return spots + theme_caption_spots()
+
+
+          def page_rows(page, w, h, seed):
+              rows = brushed_rows(w, h, seed)
+              for i, x, y in strip_positions(page):
+                  name = page.controls[i].param.name
+                  draw_strip(rows, x, y, strip_keys(name), pan_handle(name) is not None)
+              if page.name == MAIN_PAGE:
+                  draw_lcd(rows)
+              draw_logo_and_title(rows, w, h)
+              draw_captions(rows, page)
+              return rows
+
+
+          def make_background(path, page, w=1280, h=628, seed=41):
+              """A two-frame strip, one frame per theme (THEME_ORDER)."""
+              strip = []
+              for name in THEME_ORDER:
+                  set_theme(name)
+                  strip += page_rows(page, w, h, seed)
+              set_theme("Light")
+              write_png_rgba(path, w, strip)
+
+
+          # --------------------------------------------------------------------------------------------
+          # Light / Dark themes (as Glitch FX 1.4.0): every control slot twice, the background a two-frame strip.
+          # --------------------------------------------------------------------------------------------
+          _orig_build_tui = gen_ui.build_tui
+          THEMED_SKIP = ("knob overlay", "knob overlay bipolar", "menu overlay", "sliderWithFocus", KEY_DEF)
+          THEME_DEF = "radio2"
+
+
+          def build_tui(pages, params, style, *args, **kwargs):
+              """As gen_ui, plus the channel strip, the key, the Buffer (Syn Host) and Theme switches, a Dark copy of
+              every control definition, and the Theme / Buffer choices."""
+              tui = _orig_build_tui(pages, params, style, *args, **kwargs)
+              pd = get_key(tui, "pageData")
+              defs = get_key(get_key(pd, "componentDefinitions"), "localComponentDefinitions")
+              have = {get_key(d, "key") for d in defs}
+              if THEME_DEF not in have:
+                  defs.insert(0, gen_ui.obj(("key", THEME_DEF), ("value", radio_component(style, "menu overlay", 2))))
+              if PLUGIN == "host" and "radio4" not in have:
+                  defs.insert(0, gen_ui.obj(("key", "radio4"), ("value", radio_component(style, "menu overlay", 4))))
+              defs.insert(0, gen_ui.obj(("key", VFADER_DEF), ("value", vfader_component(style))))
+              defs.insert(0, gen_ui.obj(("key", KEY_DEF), ("value", key_component())))
+              if PLUGIN == "host":
+                  defs.insert(0, gen_ui.obj(("key", PAN_DEF), ("value", pan_component())))
+              light, dark = THEMES["Light"], THEMES["Dark"]
+              swap = {light["labelText"]: dark["labelText"], light["labelMuted"]: dark["labelMuted"],
+                      VFADER_IMAGE: DARK_PREFIX + VFADER_IMAGE, PAN_IMAGE: DARK_PREFIX + PAN_IMAGE}
+              swap.update({k + ".png": DARK_PREFIX + k + ".png" for k in DARK_KIT})
+              for d in list(defs):
+                  key = get_key(d, "key")
+                  if key in THEMED_SKIP:
+                      continue
+                  defs.append(gen_ui.obj(("key", dark_name(key)), ("value", recolour(get_key(d, "value"), swap))))
+              repl = get_key(pd, "replacementStrings")
+              lists = [("Theme", list(THEME_ORDER))]
+              if PLUGIN == "host":
+                  lists.append(("Buffer", ["Ultra", "Low", "Normal", "Safe"]))
+              for name, choices in lists:
+                  if not any(get_key(r, "key") == handle(name) for r in repl):
+                      repl.append(gen_ui.obj(("key", handle(name)), ("value", choices)))
+              return tui
+
+
+          def themed_slot(name, definition, param_handle, x, y, invalidating=None, w=None, h=None):
+              """A control slot twice: the Light definition while Theme = Light, the Dark copy while Theme = Dark."""
+              w = w or gen_ui.SLOT_W
+              h = h or gen_ui.SLOT_H
+              out = []
+              for t, (suffix, d) in enumerate((("", definition), (" dark", dark_name(definition)))):
+                  out.append(gen_ui.entry(name + suffix, d, gen_ui.obj(("version", 1), ("handleName", "Data")),
+                                          "%d %d %d %d" % (x, y, w, h), "Yes", "Hide", "Always",
+                                          remap=[("Data", param_handle)], invalidating=(invalidating or []) + theme_gate(t)))
+              return out
+
+
+          # --------------------------------------------------------------------------------------------
+          # The double-tap / Enter overlays stay on the SDK's dark colour (see the other gltchsqnz plugins).
+          OVERLAY_BG = "ff1e1d1e"
+
+
+          def install_theme():
+              _overlay_component = gen_ui.overlay_component
+              gen_ui.overlay_component = lambda type_name, data, _bg: _overlay_component(type_name, data, OVERLAY_BG)
+              gen_ui.tab_component = tab_component
+              gen_ui.radio_component = radio_component
+              gen_ui.qlink_rects = qlink_rects
+              gen_ui.build_qlinks = build_qlinks
+              gen_ui.build_tui = build_tui
+              set_theme("Light")
+              K.THEMES["silver"] = ACCENT
+              K.knob_static = knob_static
+              K.fader_cap = fader_cap
+              K.render_button = render_button
+
+
+          def main(argv):
+              global PARAMS
+              install_theme()
+              params = os.path.join(HERE, "build", "params.json")
+              ui = os.path.join(HERE, "ui.json")
+              out = os.path.join(HERE, "skins")
+              if not os.path.isfile(params):
+                  print("make_silver: build/params.json is missing. Run first:\n"
+                        '  python tools/build.py "plugins/%s" --target native' % PLUGIN_NAME)
+                  return 1
+              if os.path.isdir(out):
+                  shutil.rmtree(out)
+              os.makedirs(out)
+              PARAMS = gen_ui.ParamTable(gen_ui.load_params(params))
+              pages = gen_ui.load_ui(ui, PARAMS)[0]
+              for page in pages:
+                  make_background(os.path.join(out, page.background), page)
+              make_vfader_strips(out)
+              make_pan_strips(out)
+              make_meter_strips(out)
+              make_keys(out)
+              make_badge(out)
+              gen_ui.generate(params, ui, out, assets_dir=out, quiet=False, kit_cache=None)
+              make_dark_kit(out)                       # after generate: it removes kit files it does not reference
+              print("make_silver: wrote %s (%d files)" % (out, len(os.listdir(out))))
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main(sys.argv))
+          STEOF
+      - name: First build (native) to list the parameters
+        run: python tools/build.py "plugins/Syn Track" --target native
+      - name: Draw the skin (Light and Dark themes)
+        run: python "plugins/Syn Track/make_silver.py"
+      - name: Build, validate, make MPC folder
+        run: python tools/build.py "plugins/Syn Track"
+      - name: Add licence and README to the MPC folder
+        run: cp "plugins/Syn Track/LICENSE.txt" "plugins/Syn Track/README.md" "plugins/Syn Track/build/"*VST*/
+      - name: Upload MPC plugin folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Syn-Track-MPC
+          path: plugins/Syn Track/build/*VST*
+          if-no-files-found: error
