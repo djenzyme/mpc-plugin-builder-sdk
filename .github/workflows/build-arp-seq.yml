@@ -1,0 +1,3391 @@
+name: Build Arp Seq
+
+# One-file setup: this workflow writes the whole Arp Seq project (code, UI layout and the brushed
+# skin generator (Light silver / Dark gunmetal themes), which also paints the step lanes, logo, title and button names) into
+# plugins/Arp Seq/ on the build server, then builds and validates it.
+# It works with the SDK unpacked at the top of the repo, or with the SDK zip anywhere in the repo.
+# To change the plugin later, edit the file contents below.
+
+# Runs when this file changes (each plugin's workflow holds its whole project, so a push that
+# changes another plugin does not rebuild this one), or from the Run workflow button.
+on:
+  push:
+    paths:
+      - ".github/workflows/build-arp-seq.yml"
+  workflow_dispatch:   # lets you press "Run workflow" from the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unpack the SDK if the repo holds it as a zip
+        shell: python
+        run: |
+          import os, shutil, sys, zipfile
+          if os.path.isfile("tools/build.py"):
+              print("SDK is unpacked in the repo")
+              sys.exit(0)
+          for d, subdirs, names in os.walk('.'):
+              subdirs[:] = [s for s in subdirs if s != '.git']
+              for n in names:
+                  if not n.lower().endswith('.zip'):
+                      continue
+                  with zipfile.ZipFile(os.path.join(d, n)) as z:
+                      hit = [m for m in z.namelist() if m.endswith('tools/build.py') and '__MACOSX' not in m]
+                      if not hit:
+                          continue
+                      prefix = hit[0][:-len('tools/build.py')]
+                      z.extractall('_sdk')
+                  src = os.path.join('_sdk', prefix)
+                  for item in os.listdir(src):
+                      if not os.path.exists(item):
+                          shutil.move(os.path.join(src, item), item)
+                  print('SDK unpacked from', os.path.join(d, n))
+                  sys.exit(0)
+          sys.exit("No SDK found: put the MPC SDK (unpacked, or its zip) in the repo.")
+      - name: Write plugin files
+        run: |
+          set -e
+          mkdir -p "plugins/Arp Seq"
+          cd "plugins/Arp Seq"
+          mkdir -p "$(dirname "plugin.json")"
+          cat > "plugin.json" <<'ASEOF'
+          {
+            "name": "Arp Seq",
+            "manufacturer": "gltchsqnz",
+            "version": "1.1.0",
+            "format": "vst2",
+            "kind": "instrument",
+            "uid": "GArp",
+            "numInputs": 0,
+            "numOutputs": 2,
+            "category": "Synth",
+            "file32": "VST/arp-seq-arm32.so",
+            "file64": "VST/arp-seq-arm64.so",
+            "description": "A Kirnu-style arpeggiator for MIDI: chords played on its track come out as melodies through the plugin's own MIDI port. A 16-step pattern with odd lengths, per-step note, shift, octave, velocity, gate, length and ratchets, root / scale snapping, live motifs, and a Restart mode that lets the melody carry on across chord changes.",
+            "author": "gltchsqnz",
+            "url": "",
+            "license": "MIT"
+          }
+          ASEOF
+          mkdir -p "$(dirname "ui.json")"
+          cat > "ui.json" <<'ASEOF'
+          {
+            "kit": "silver",
+            "qlinkGroups": "rows",
+            "style": {
+              "background": "ffc4c7cd",
+              "text": "ff16181b",
+              "muted": "ff3d4148"
+            },
+            "pages": [
+              {
+                "name": "ARP",
+                "background": "arp_arp_bg.png",
+                "controls": [
+                  {
+                    "param": "Rate",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Order",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Octaves",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Length",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Restart",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Cycle",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Hold",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Swing",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Root",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Scale",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Transpose",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Motif",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Motif Flip",
+                    "widget": "switch"
+                  }
+                ]
+              },
+              {
+                "name": "STEPS",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "On 1",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 2",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 3",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 4",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 5",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 6",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 7",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 8",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 9",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 10",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 11",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 12",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 13",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 14",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 15",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "On 16",
+                    "widget": "switch"
+                  }
+                ]
+              },
+              {
+                "name": "LENGTH",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "Len 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 9",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 10",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 11",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 12",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 13",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 14",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 15",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Len 16",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "RATCH",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "Ratch 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 9",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 10",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 11",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 12",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 13",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 14",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 15",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Ratch 16",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "NOTE",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "Note 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 9",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 10",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 11",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 12",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 13",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 14",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 15",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Note 16",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "SHIFT",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "Shift 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 9",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 10",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 11",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 12",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 13",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 14",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 15",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Shift 16",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "OCT",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "Oct 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 9",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 10",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 11",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 12",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 13",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 14",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 15",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Oct 16",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "VEL",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "Vel 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 9",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 10",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 11",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 12",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 13",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 14",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 15",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel 16",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "GATE",
+                "background": "arp_lane_bg.png",
+                "controls": [
+                  {
+                    "param": "Gate 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 9",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 10",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 11",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 12",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 13",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 14",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 15",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gate 16",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "SETTINGS",
+                "background": "arp_settings_bg.png",
+                "controls": [
+                  {
+                    "param": "MIDI Ch",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Vel Mode",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Rests",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Run",
+                    "widget": "switch"
+                  }
+                ]
+              }
+            ]
+          }
+          ASEOF
+          mkdir -p "$(dirname "README.md")"
+          cat > "README.md" <<'ASEOF'
+          # Arp Seq
+
+          An arpeggiator with a 16-step pattern for the MPC, by gltchsqnz, in the spirit of the free Kirnu arpeggiator.
+
+          **Version 1.1.0**, uid `GArp`, instrument. Licence: MIT. It plays through its own MIDI port; its audio outputs are
+          silent.
+
+          1.1.0:
+          - **Motif**: built-in melodic shapes that play on top of the lanes, switchable live. **Motif Flip** turns a shape
+            upside down.
+          - The NOTE / SHIFT / OCT bars are blue, like the rhythm lanes.
+          - Presets set every parameter, but keep your MIDI Ch and Theme.
+          - Four motif presets.
+
+          ## How it works
+
+          Play or sequence chords on Arp Seq's track. It turns them into a melody and sends it out of its own MIDI port,
+          **Arp Seq: MIDI Out**. Choose that port as the MIDI input of the track with the sound, and set **MIDI Ch** to match.
+
+          For each step:
+
+          1. The held notes are sorted by **Order** and spread over **Octaves**.
+          2. An arp counter picks a note from them. The step's **NOTE** offset moves the pick to another note of the chord.
+          3. The note moves by the step's **OCT**, then by **Transpose**.
+          4. It snaps to **Root** / **Scale**.
+          5. The step's **SHIFT** and the **Motif** move it again: in scale steps when a Scale is on, in semitones when
+             Scale is Off.
+          6. The note is sent with the step's **VEL**, **GATE** and **RATCH**.
+
+          Every played step moves the counter on by one. The counter does not depend on the pattern, so a 7-step pattern
+          over a 3-note chord keeps making new melodies.
+
+          **Restart** decides what a new chord does:
+
+          - **Never** (the default): nothing restarts. The counter and the pattern keep running, so a new chord carries the
+            melody on from where the last one left it.
+          - **First Key**: the pattern and the counter start again when a key goes down while none are held. This is the
+            classic arpeggiator.
+          - **New Chord**: they start again on every new chord. A new chord is a note-on more than 30 ms after the previous
+            one. It replaces the old chord even if those keys are still down, as with legato chord changes in a sequence.
+
+          **Cycle Pattern** starts the counter again each time the pattern loops, so every chord gets the same melody shape.
+          **Cycle Free** lets it run on.
+
+          ## Motifs
+
+          **Motif** picks a built-in melodic shape that plays on top of the lanes. Each played note takes the motif's next
+          value, and that value is added to SHIFT. The motif moves with the arp counter, so Restart and Cycle restart it too.
+          It writes nothing into the lanes, so you can switch it while playing, put it on a Q-Link or automate it.
+          **Motif Flip** Invert plays the shape upside down.
+
+          | Motif | Values |
+          |---|---|
+          | Rise 3 | 0 1 2 |
+          | Rise 4 | 0 1 2 3 |
+          | Fall 4 | 0 -1 -2 -3 |
+          | Arch | 0 2 4 2 |
+          | Valley | 0 -2 -4 -2 |
+          | Neighbour | 0 1 0 -1 |
+          | Turn | 0 1 0 -1 0 |
+          | Leap Back | 0 4 3 1 |
+          | Fifths | 0 4 0 -3 |
+          | Thirds | 0 2 1 3 2 4 |
+          | Pedal | 0 4 0 5 0 3 |
+          | Call Answer | 0 2 4 0 0 -1 -3 0 |
+          | Zigzag | 0 3 1 4 2 5 |
+          | Jump | 0 7 2 5 |
+          | Sequence | 0 1 2 0 1 2 3 1 2 3 4 2 |
+          | Bounce | 0 2 0 3 0 4 0 3 |
+
+          The values are scale steps, so with a Scale on the shapes stay in key. With Scale Off they are semitones.
+
+          ## The pattern
+
+          **Length** sets how many of the 16 steps play (1-16). Odd lengths work too: 7 steps loop round as 7. Each step
+          has eight lanes:
+
+          | Lane | Range | What it does |
+          |---|---|---|
+          | STEPS | on / off | An off step is a rest. |
+          | LENGTH | 1-8 | How many **Rate** units the step lasts. Patterns can be any number of beats long. |
+          | RATCH | 1-4 | How many times the note plays inside the step, evenly spaced. |
+          | NOTE | -8..+8 | Picks another note of the chord: +1 is the next one in the arp. Notes stay in the chord. |
+          | SHIFT | -24..+24 | Moves the note in scale steps (Scale on) or semitones (Scale Off). |
+          | OCT | -3..+3 | Octaves up or down. |
+          | VEL | 1-127 | Velocity. With **Vel Mode** set to Played, the played velocity is used, plus VEL - 100. |
+          | GATE | 5-200 % | Note length as a share of the step. 200 % overlaps the next step. **Gate** on ARP scales all of them. |
+
+          With **Rests** set to Advance, a rest also moves the counter on, so the rest "swallows" a note. With Pause it
+          does not.
+
+          ## Clock
+
+          While the MPC plays, the steps follow the song position (**Rate** 1/1 to 1/64, with dotted and triplet values, plus
+          **Swing**). When the MPC loops or jumps, the pattern jumps with it.
+
+          With **Run** set to Always (the default), the arp also runs while the MPC is stopped: the first key starts it at
+          once. With Run set to Play, it only runs with the transport.
+
+          If a chord arrives just after a step (up to 60 ms, at most half a step), that step plays straight away.
+
+          **Hold** keeps the chord playing after the keys go up. The next key pressed after all keys are released starts a
+          new chord.
+
+          ## Pages
+
+          - **F1 ARP**:
+            - Rate, Order, Octaves, Length
+            - Restart, Cycle, Hold, Swing
+            - Root, Scale, Transpose, Gate
+            - Motif, Motif Flip
+            - A readout: step LEDs (pattern length and playhead), the last note sent and how many notes are held.
+          - **F2 STEPS / LENGTH / RATCH**, **F3 NOTE / SHIFT / OCT**, **F4 VEL / GATE**: press the same key again for the
+            next lane. Each lane page shows the 16 steps:
+            - a bar per step: drag up / down, or double-tap for the value overlay. STEPS has pads instead: tap to switch a
+              step on or off.
+            - the value under each bar
+            - LEDs above, for the pattern length and the playhead
+            - Length, Rate and Order under the steps
+
+            The Q-Links follow the page: steps 1-4, 5-8, 9-12 and 13-16 are the four Q-Link rows.
+          - **F5 SETTINGS**: MIDI Ch, Vel Mode, Rests, Run, Theme (Light / Dark) and the MIDI port readout (Off, Opening,
+            Ready on Ch n, No ALSA, Failed).
+
+          ## MIDI out
+
+          The MPC throws away MIDI that a plugin sends the usual (VST) way. So, like Life Seq, Arp Seq opens its own ALSA
+          port: **Arp Seq: MIDI Out**. A second instance is called **Arp Seq 2**.
+
+          Notes are sent one audio block after they are worked out, from a separate thread. Stopping the transport,
+          loading a preset or removing the plugin ends every note that is still sounding.
+
+          ## Presets
+
+          1. **Init**: 16 plain steps, Up.
+          2. **Classic Up**: 8 steps over 2 octaves, accented.
+          3. **Melody 7**: 7 steps in C minor, Up/Down. The step lengths make the loop 10 sixteenths long; NOTE and SHIFT
+             moves make it a tune.
+          4. **Five Over Four**: 5 steps, one a rest, Up/Down over 2 octaves.
+          5. **Ratchet Run**: 16 steps with 2-4x ratchets.
+          6. **Octave Bass**: 8 steps, Played order, OCT moves, short gates.
+          7. **Pentatonic Drift**: 11 steps in A minor pentatonic with scale-step shifts and swing.
+          8. **Trance Gate**: a 16-step gate pattern, Down/Up over 3 octaves, 30 % gates.
+          9. **Long Short**: 6 steps at 1/8 with lengths of 1-3 in C major.
+          10. **Chord Walker**: 12 steps in C major, walking up and down with NOTE, SHIFT and OCT.
+          11. **Motif Arch**: 8 steps in C minor with the Arch motif.
+          12. **Motif Sequence**: 16 steps in C major, Up/Down, with the Sequence motif.
+          13. **Motif Call**: 6 steps at 1/8 in C Dorian with the Call Answer motif.
+          14. **Motif Bounce**: 8 steps in A minor pentatonic, Played order, with the Bounce motif and swing.
+
+          Every preset uses Restart **Never**, so changing chords carries the melody on. Loading a preset keeps your MIDI Ch
+          and Theme. A project load restores everything, including its own MIDI Ch.
+
+          ## Parameters (stable ids; new ones are appended at the end)
+
+          | Index | Ids | Notes |
+          |---|---|---|
+          | 0 | `gate_scale` | Parameter 0 is harmless: the host nudges it on load. |
+          | 1 | `loadmark` | Hidden; written only by loads. |
+          | 2-15 | `run`, `rate`, `order`, `octaves`, `length`, `restart`, `cycle`, `hold`, `swing`, `root`, `scale`, `transpose`, `vel_mode`, `rests` | |
+          | 16-143 | `on01`..`on16`, `len01`..`len16`, `ratch01`..`ratch16`, `note01`..`note16`, `shift01`..`shift16`, `oct01`..`oct16`, `vel01`..`vel16`, `gate01`..`gate16` | The lanes, 16 steps each. |
+          | 144-147 | `led_state`, `last_note`, `held`, `midi_readout` | Readings, written by the plugin only. |
+          | 148-149 | `midich`, `theme` | |
+          | 150-151 | `motif`, `motif_flip` | Added in 1.1.0. |
+
+          After a preset or project load, the plugin reports every knob to the MPC again, because the MPC does not redraw
+          them by itself. For 2 s it puts back any knob that a late host write changes (the Glitch FX / Life Seq lesson).
+
+          ## CPU
+
+          Very low: no audio processing. About 0.1 % of one desktop core per instance.
+
+          ## Not built yet
+
+          - More than 16 steps or several patterns
+          - Per-lane lengths (polymeters)
+          - Chord steps (all held notes at once)
+          - Random / probability lanes
+          - User motifs (your own shapes)
+          - MIDI CC lanes
+          - MIDI clock out
+
+          ## Install
+
+          Copy the `gltchsqnz - VST - Arp Seq` folder into `VST2 Plugins` on a drive. Arp Seq needs:
+
+          - MPC OS 3.10.1 or later.
+          - External plugins enabled: Preferences -> Enhancements (Beta) -> Enable Enhancements and External Plugin Support.
+
+          It is an instrument, so it does not run on the MPC Sample.
+
+          Setup:
+
+          1. Put Arp Seq on a track (the chord track).
+          2. On the track with the sound, set the MIDI input to **Arp Seq: MIDI Out** and the channel to Arp Seq's
+             **MIDI Ch**.
+          3. Play or sequence chords on the Arp Seq track.
+
+          ## Licence
+
+          MIT. The full text is in `LICENSE.txt`, which also carries:
+
+          - the MIT notice of the MPC Plugin SDK framework (inMusic), built into the plugin
+          - the font credit
+          - the trademark notices
+
+          Arp Seq is inspired by Kirnu by Kirnu Interactive and contains none of its code.
+          ASEOF
+          mkdir -p "$(dirname "LICENSE.txt")"
+          cat > "LICENSE.txt" <<'ASEOF'
+          Arp Seq
+
+          MIT License
+
+          Copyright (c) 2026 gltchsqnz
+
+          Permission is hereby granted, free of charge, to any person obtaining a copy
+          of this software and associated documentation files (the "Software"), to deal
+          in the Software without restriction, including without limitation the rights
+          to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+          copies of the Software, and to permit persons to whom the Software is
+          furnished to do so, subject to the following conditions:
+
+          The above copyright notice and this permission notice shall be included in all
+          copies or substantial portions of the Software.
+
+          THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+          FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+          AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+          LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+          OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+          SOFTWARE.
+
+          ------------------------------------------------------------------------------
+
+          MPC Plugin SDK framework
+
+          The plugin is built on, and contains code from, the MPC Plugin SDK framework
+          (framework/ and framework/dsp/), which is MIT licensed:
+
+          MIT License
+
+          Copyright (c) 2026 inMusic Brands, Inc.
+
+          Permission is hereby granted, free of charge, to any person obtaining a copy
+          of this software and associated documentation files (the "Software"), to deal
+          in the Software without restriction, including without limitation the rights
+          to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+          copies of the Software, and to permit persons to whom the Software is
+          furnished to do so, subject to the following conditions:
+
+          The above copyright notice and this permission notice shall be included in all
+          copies or substantial portions of the Software.
+
+          THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+          FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+          AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+          LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+          OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+          SOFTWARE.
+
+          ------------------------------------------------------------------------------
+
+          Fonts
+
+          The text painted into the plugin's screens is pre-rendered from Poppins
+          (Copyright 2020 The Poppins Project Authors, https://github.com/itfoundry/Poppins),
+          licensed under the SIL Open Font License 1.1. No font files are included.
+
+          ------------------------------------------------------------------------------
+
+          Trademarks
+
+          "MPC" and "Akai Professional" are trademarks of inMusic Brands, Inc. "VST" is a
+          trademark of Steinberg Media Technologies GmbH. This plugin contains no code from
+          Steinberg's VST SDK.
+          gltchsqnz is not affiliated with or endorsed by any of these companies.
+          ASEOF
+          mkdir -p "$(dirname ".gitignore")"
+          cat > ".gitignore" <<'ASEOF'
+          build/
+          dist/
+          ASEOF
+          mkdir -p "$(dirname "src/ArpSeq.cpp")"
+          cat > "src/ArpSeq.cpp" <<'ASEOF'
+          // Arp Seq - an MPC MIDI arpeggiator / step sequencer plugin by gltchsqnz (MIT licence)
+          //
+          // An arpeggiator driven by a 16-step pattern, in the spirit of the free Kirnu arpeggiator. Play or sequence
+          // chords on the plugin's MPC track; Arp Seq plays them as a melody through its own MIDI port, and another
+          // track (with the sound) takes "Arp Seq: MIDI Out" as its MIDI input. The plugin's audio stays silent.
+          //
+          // Signal flow, per step:
+          //   held notes -> note pool (sorted by Order, spread over Octaves; Hold keeps it after the keys go up)
+          //   -> the arp counter (+ the step's NOTE offset) picks a pool note
+          //   -> + the step's OCT, global Transpose -> snapped to Root / Scale, + the step's SHIFT (scale steps when a
+          //      Scale is on, semitones when Scale is Off) -> MIDI out with the step's velocity, gate and ratchets.
+          //
+          // The pattern: Length steps (1..16; odd lengths loop round, e.g. 7). Each step lasts its LEN in Rate units
+          // (1..8), so a pattern's loop can be any number of beats. Steps that are off are rests. Every played step
+          // moves the arp counter on by one; the counter is independent of the pattern, so a 7-step pattern over a
+          // 3-note chord keeps making new melodies.
+          //
+          // Restart decides what a new chord does:
+          //   Never      - nothing restarts: the counter and the pattern keep running, so a new chord carries on the
+          //                melody where the last one left it (the Kirnu-style behaviour, and the default).
+          //   First Key  - pattern and counter restart when a key goes down while none are held (classic arp).
+          //   New Chord  - they restart on every new chord (a note-on more than 30 ms after the previous one); the new
+          //                chord replaces the old one even when its keys are still down (legato chord changes).
+          // Cycle Pattern resets the counter each time the pattern loops, so each chord gets the same melody shape.
+          //
+          // Motif (1.1.0): a built-in melodic shape played on top of the lanes, chosen live (Q-Link / automation
+          // friendly; it writes nothing). Each played note takes the motif's next value (indexed by the arp counter, so
+          // it restarts with Restart / Cycle) and adds it to SHIFT: scale steps with a Scale, semitones with Scale Off.
+          // Motif Flip Invert turns the shape upside down.
+          //
+          // Clock: while the MPC plays, steps follow the song position (Rate, Swing). With Run = Always the arp also
+          // runs while the MPC is stopped: the first held key starts it at once. Rests = Advance also moves the
+          // counter on at a rest.
+          //
+          // Parameters (ids are permanent: saved projects find their values by id; append new ones at the END):
+          //    0 Gate         global gate scale 10 .. 200 % (harmless: the host nudges parameter 0 on load)
+          //    1 Load Mark    hidden; written only by preset / project loads
+          //    2 Run          Play / Always
+          //    3 Rate         1/1 .. 1/64 (dotted, triplets)
+          //    4 Order        Up, Down, Up/Down, Down/Up, Played, Random
+          //    5 Octaves      1 .. 4
+          //    6 Length       pattern length 1 .. 16 steps
+          //    7 Restart      Never / First Key / New Chord
+          //    8 Cycle        Free / Pattern
+          //    9 Hold         Off / On
+          //   10 Swing        50 .. 75 %
+          //   11 Root         C .. B
+          //   12 Scale        Off (chromatic) + 11 scales
+          //   13 Transpose    -24 .. +24 semitones
+          //   14 Vel Mode     Steps (the VEL lane) / Played (played velocity + VEL - 100)
+          //   15 Rests        Pause / Advance
+          //   16 .. 31        STEP  on / off            (On 1 .. On 16)
+          //   32 .. 47        LEN   1 .. 8 Rate units  (Len 1 ..)
+          //   48 .. 63        RATCH 1 .. 4 notes in the step
+          //   64 .. 79        NOTE  -8 .. +8: offset of the counter (picks another note of the pool)
+          //   80 .. 95        SHIFT -24 .. +24: scale steps (Scale on) or semitones (Scale Off)
+          //   96 .. 111       OCT   -3 .. +3 octaves
+          //  112 .. 127       VEL   1 .. 127
+          //  128 .. 143       GATE  5 .. 200 % of the step
+          //  144 LED State   145 Last Note   146 Held   147 MIDI Readout      readings (plugin only)
+          //  148 MIDI Ch     149 Theme (Light / Dark)
+          //  150 Motif        Off + 16 shapes (1.1.0)
+          //  151 Motif Flip   Normal / Invert (1.1.0)
+          // Presets set every parameter, but a preset load puts MIDI Ch and Theme back as they were (1.1.0). A project
+          // load is told apart by its extra state ("ARP1", written by every save); it restores everything.
+
+          #include "mpc_plugin.h"
+          #include "dsp/tempo.h"
+          #include "AlsaMidiOut.h"
+
+          #include <algorithm>
+          #include <atomic>
+          #include <cmath>
+          #include <cstdio>
+          #include <cstring>
+
+          namespace {
+
+          constexpr int S = 16;                                    // steps
+          enum Lane { kLaneOn = 0, kLaneLen, kLaneRatch, kLaneNote, kLaneShift, kLaneOct, kLaneVel, kLaneGate, kNumLanes };
+
+          enum ParamIndex
+          {
+              kGateScale = 0, kLoadMark, kRun, kRate, kOrder, kOctaves, kLength, kRestart, kCycle, kHold, kSwing,
+              kRoot, kScale, kTranspose, kVelMode, kRests,
+              kLane0,                                              // lane l, step s: kLane0 + 16 l + s
+              kLedState = kLane0 + kNumLanes * S,
+              kLastNote, kHeld, kMidiReadout,
+              kMidiCh, kTheme,
+              kMotif, kMotifFlip,                                  // 1.1.0
+              kNumParams
+          };
+          inline int lp(int lane, int step) { return kLane0 + lane * S + step; }
+
+          enum Order { kUp = 0, kDown, kUpDown, kDownUp, kPlayed, kRandom };
+          enum Restart { kNever = 0, kFirstKey, kNewChord };
+
+          const char* const kRateNames[] = {"1/1", "1/2", "1/4D", "1/4", "1/4T", "1/8D", "1/8", "1/8T", "1/16D", "1/16",
+                                            "1/16T", "1/32", "1/32T", "1/64"};
+          const double kRateBeats[] = {4.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.375, 0.25, 1.0 / 6.0, 0.125,
+                                       1.0 / 12.0, 0.0625};
+          constexpr int kNumRates = (int)(sizeof(kRateBeats) / sizeof(kRateBeats[0]));
+          constexpr int kRate16 = 9;
+
+          struct Scale { const char* name; int n; int steps[12]; };
+          const Scale kScales[] = {
+              {"Off",       12, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}},
+              {"Major",      7, {0, 2, 4, 5, 7, 9, 11}},
+              {"Minor",      7, {0, 2, 3, 5, 7, 8, 10}},
+              {"Dorian",     7, {0, 2, 3, 5, 7, 9, 10}},
+              {"Phrygian",   7, {0, 1, 3, 5, 7, 8, 10}},
+              {"Lydian",     7, {0, 2, 4, 6, 7, 9, 11}},
+              {"Mixolydian", 7, {0, 2, 4, 5, 7, 9, 10}},
+              {"Harm Minor", 7, {0, 2, 3, 5, 7, 8, 11}},
+              {"Maj Pent",   5, {0, 2, 4, 7, 9}},
+              {"Min Pent",   5, {0, 3, 5, 7, 10}},
+              {"Blues",      6, {0, 3, 5, 6, 7, 10}},
+              {"Whole Tone", 6, {0, 2, 4, 6, 8, 10}},
+          };
+          constexpr int kNumScales = (int)(sizeof(kScales) / sizeof(kScales[0]));
+
+          const char* const kNoteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+          // lane ranges (plain values) and defaults
+          struct LaneSpec { const char* id; const char* name; int lo, hi, def; };
+          const LaneSpec kLanes[kNumLanes] = {
+              {"on",    "On",    0, 1, 1},
+              {"len",   "Len",   1, 8, 1},
+              {"ratch", "Ratch", 1, 4, 1},
+              {"note",  "Note", -8, 8, 0},
+              {"shift", "Shift", -24, 24, 0},
+              {"oct",   "Oct",  -3, 3, 0},
+              {"vel",   "Vel",   1, 127, 100},
+              {"gate",  "Gate",  5, 200, 60},
+          };
+
+          // Motifs (1.1.0): offsets in scale steps (semitones with Scale Off), one per played note, looping.
+          struct Motif { const char* name; int n; int v[16]; };
+          const Motif kMotifs[] = {
+              {"Off",         1, {0}},
+              {"Rise 3",      3, {0, 1, 2}},
+              {"Rise 4",      4, {0, 1, 2, 3}},
+              {"Fall 4",      4, {0, -1, -2, -3}},
+              {"Arch",        4, {0, 2, 4, 2}},
+              {"Valley",      4, {0, -2, -4, -2}},
+              {"Neighbour",   4, {0, 1, 0, -1}},
+              {"Turn",        5, {0, 1, 0, -1, 0}},
+              {"Leap Back",   4, {0, 4, 3, 1}},
+              {"Fifths",      4, {0, 4, 0, -3}},
+              {"Thirds",      6, {0, 2, 1, 3, 2, 4}},
+              {"Pedal",       6, {0, 4, 0, 5, 0, 3}},
+              {"Call Answer", 8, {0, 2, 4, 0, 0, -1, -3, 0}},
+              {"Zigzag",      6, {0, 3, 1, 4, 2, 5}},
+              {"Jump",        4, {0, 7, 2, 5}},
+              {"Sequence",   12, {0, 1, 2, 0, 1, 2, 3, 1, 2, 3, 4, 2}},
+              {"Bounce",      8, {0, 2, 0, 3, 0, 4, 0, 3}},
+          };
+          constexpr int kNumMotifs = (int)(sizeof(kMotifs) / sizeof(kMotifs[0]));
+
+          inline int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+          inline int floorMod(long long a, int b) { const long long m = a % b; return (int)(m < 0 ? m + b : m); }
+
+          inline uint32_t hash32(uint32_t n)
+          {
+              n = n * 0x9E3779B1u; n ^= n >> 15; n *= 0x85EBCA77u; n ^= n >> 13;
+              return n;
+          }
+
+          // A preset's pattern, written as text lanes (one value per step, separated by spaces; missing steps = default).
+          struct Pat
+          {
+              int length;
+              const char* lane[kNumLanes];
+          };
+
+          } // namespace
+
+          class ArpSeq : public mpc::Plugin
+          {
+          public:
+              static mpc::PluginInfo makeInfo()
+              {
+                  mpc::PluginInfo i;
+                  i.name = "Arp Seq";
+                  i.vendor = "gltchsqnz";
+                  i.uniqueId = MPC_FOURCC('G', 'A', 'r', 'p');   // must match "uid" in plugin.json
+                  i.version = 1100;
+                  i.isInstrument = true;
+                  i.numInputs = 0;
+                  i.numOutputs = 2;                               // silent: the notes leave through the MIDI port
+                  return i;
+              }
+
+              ArpSeq() : mpc::Plugin(makeInfo())
+              {
+                  using namespace mpc;
+                  auto hidden = [](Param p) { p.automatable = false; return p; };
+                  // ids are saved in projects: never rename them once released.
+                  addParam(floatParam("gate_scale", "Gate", 10.0f, 200.0f, 100.0f, "%", 0));
+                  addParam(hidden(intParam("loadmark", "Load Mark", 0, 1, 0)));
+                  addParam(choiceParam("run", "Run", {"Play", "Always"}, 1));
+                  addParam(choiceParam("rate", "Rate", std::vector<std::string>(kRateNames, kRateNames + kNumRates), kRate16));
+                  addParam(choiceParam("order", "Order", {"Up", "Down", "Up/Down", "Down/Up", "Played", "Random"}, 0));
+                  addParam(intParam("octaves", "Octaves", 1, 4, 1));
+                  addParam(intParam("length", "Length", 1, S, 16));
+                  addParam(choiceParam("restart", "Restart", {"Never", "First Key", "New Chord"}, kNever));
+                  addParam(choiceParam("cycle", "Cycle", {"Free", "Pattern"}, 0));
+                  addParam(choiceParam("hold", "Hold", {"Off", "On"}, 0));
+                  addParam(floatParam("swing", "Swing", 50.0f, 75.0f, 50.0f, "%", 0));
+                  addParam(choiceParam("root", "Root", std::vector<std::string>(kNoteNames, kNoteNames + 12), 0));
+                  {
+                      std::vector<std::string> names;
+                      for (const Scale& s : kScales) names.push_back(s.name);
+                      addParam(choiceParam("scale", "Scale", names, 0));
+                  }
+                  addParam(intParam("transpose", "Transpose", -24, 24, 0));
+                  addParam(choiceParam("vel_mode", "Vel Mode", {"Steps", "Played"}, 0));
+                  addParam(choiceParam("rests", "Rests", {"Pause", "Advance"}, 0));
+                  for (int l = 0; l < kNumLanes; ++l)
+                      for (int s = 0; s < S; ++s)
+                      {
+                          char id[16], name[16];
+                          std::snprintf(id, sizeof(id), "%s%02d", kLanes[l].id, s + 1);
+                          std::snprintf(name, sizeof(name), "%s %d", kLanes[l].name, s + 1);
+                          if (l == kLaneOn) addParam(boolParam(id, name, true));
+                          else addParam(intParam(id, name, kLanes[l].lo, kLanes[l].hi, kLanes[l].def));
+                      }
+                  addParam(hidden(intParam("led_state", "LED State", 0, S * (S + 1) - 1, (S - 1) * (S + 1))));
+                  addParam(hidden(intParam("last_note", "Last Note", 0, 128, 0)));
+                  addParam(hidden(intParam("held", "Held", 0, 16, 0)));
+                  addParam(hidden(intParam("midi_readout", "MIDI Readout", 0, 19, 0)));
+                  addParam(intParam("midich", "MIDI Ch", 1, 16, 1));
+                  addParam(hidden(choiceParam("theme", "Theme", {"Light", "Dark"}, 1)));
+                  {
+                      std::vector<std::string> names;
+                      for (const Motif& m : kMotifs) names.push_back(m.name);
+                      addParam(choiceParam("motif", "Motif", names, 0));                 // 1.1.0
+                  }
+                  addParam(choiceParam("motif_flip", "Motif Flip", {"Normal", "Invert"}, 0));   // 1.1.0
+                  for (int i = 0; i < 128; ++i) offAt_[i] = -1;
+
+                  // Built-in programs: { parameter, plain value } overrides of the defaults + the pattern lanes.
+                  //                  ON         LEN        RATCH      NOTE       SHIFT      OCT        VEL        GATE
+                  program("Init", {}, {16, {}});
+                  program("Classic Up", {{kOctaves, 2}, {kLength, 8}},
+                          {8, {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                               "112 80 96 80 112 80 96 80", "70 50 60 50 70 50 60 50"}});
+                  program("Melody 7", {{kScale, 2}, {kOrder, kUpDown}, {kOctaves, 2}, {kLength, 7}},
+                          {7, {nullptr, "2 1 1 2 1 1 2", nullptr, "0 1 0 2 1 0 -1", "0 0 2 0 -1 0 4", nullptr,
+                               "118 84 100 110 84 96 104", "90 50 60 85 50 60 95"}});
+                  program("Five Over Four", {{kOrder, kUpDown}, {kOctaves, 2}, {kLength, 5}},
+                          {5, {"1 1 0 1 1", nullptr, nullptr, nullptr, nullptr, nullptr, "120 90 90 105 90", nullptr}});
+                  program("Ratchet Run", {{kOctaves, 2}, {kOrder, kUp}},
+                          {16, {"1 1 1 1 1 1 0 1 1 1 1 1 1 0 1 1", nullptr, "1 1 2 1 1 3 1 1 1 1 2 1 4 1 1 2", nullptr,
+                                nullptr, nullptr, "120 80 100 80 110 90 80 80 120 80 100 80 110 90 80 80", nullptr}});
+                  program("Octave Bass", {{kOrder, kPlayed}, {kLength, 8}, {kGateScale, 80}},
+                          {8, {"1 1 1 0 1 1 1 1", nullptr, nullptr, nullptr, nullptr, "-1 -1 0 -1 -1 0 -1 1",
+                               "120 70 100 70 115 70 100 90", "45 30 45 30 45 30 60 40"}});
+                  program("Pentatonic Drift", {{kScale, 9}, {kRoot, 9}, {kOrder, kUp}, {kLength, 11}, {kSwing, 58}},
+                          {11, {nullptr, nullptr, nullptr, nullptr, "0 2 4 1 -2 3 5 0 7 -3 2", nullptr,
+                                "110 80 95 85 100 80 115 85 95 80 90", nullptr}});
+                  program("Trance Gate", {{kOrder, kDownUp}, {kOctaves, 3}},
+                          {16, {"1 0 1 1 0 1 1 0 1 0 1 1 0 1 1 1", nullptr, nullptr, nullptr, nullptr, nullptr,
+                                "127 0 90 110 0 100 120 0 127 0 90 110 0 100 120 95", "30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30"}});
+                  program("Long Short", {{kRate, 6}, {kOrder, kDown}, {kLength, 6}, {kScale, 1}},
+                          {6, {nullptr, "3 1 2 2 1 3", nullptr, "0 2 1 0 3 1", "0 0 0 -2 0 2", nullptr,
+                               "115 85 100 105 80 110", "95 60 90 80 60 100"}});
+                  program("Chord Walker", {{kScale, 1}, {kOrder, kUp}, {kLength, 12}, {kCycle, 0}},
+                          {12, {nullptr, nullptr, nullptr, "0 0 1 0 0 2 0 0 1 0 0 -1", "0 2 0 -1 4 0 0 2 0 -1 7 0",
+                                "0 0 0 0 0 0 1 1 1 1 0 0", "115 80 95 85 110 80 115 80 95 85 110 80", nullptr}});
+                  // 1.1.0: motif presets
+                  program("Motif Arch", {{kScale, 2}, {kMotif, 4}, {kOctaves, 1}},
+                          {8, {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "115 80 95 80 110 80 95 80", nullptr}});
+                  program("Motif Sequence", {{kScale, 1}, {kMotif, 15}, {kOrder, kUpDown}},
+                          {16, {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                "120 80 90 80 110 80 90 80 120 80 90 80 110 80 90 80", "70 50 50 50 70 50 50 50 70 50 50 50 70 50 50 50"}});
+                  program("Motif Call", {{kScale, 3}, {kMotif, 12}, {kRate, 6}},
+                          {6, {nullptr, "1 1 2 1 1 2", nullptr, nullptr, nullptr, nullptr, "115 85 100 110 80 105", "80 60 90 70 60 95"}});
+                  program("Motif Bounce", {{kScale, 9}, {kRoot, 9}, {kMotif, 16}, {kOrder, kPlayed}, {kSwing, 60}},
+                          {8, {"1 1 1 0 1 1 1 1", nullptr, "1 1 1 1 1 1 2 1", nullptr, nullptr, "-1 0 0 0 -1 0 0 0",
+                               "120 80 100 80 115 80 100 90", "60 40 50 40 60 40 50 40"}});
+              }
+
+              ~ArpSeq() override
+              {
+                  allOff(arpseq::monoNs());               // the sender thread sends these before it closes the port
+                  midi_.stop();
+              }
+
+              void prepare(double sampleRate, int maxBlockSize) override
+              {
+                  (void)maxBlockSize;
+                  fs_ = sampleRate;
+                  midi_.start();                          // here, not in the constructor (the MPC's plugin scan)
+                  midi_.enable(true);
+              }
+
+              void reset() override
+              {
+                  allOff(arpseq::monoNs());
+                  clearKeys();
+                  lastTick_ = kNoTick;
+                  freeRunning_ = false;
+                  step_ = -1;
+                  remain_ = 0;
+                  counter_ = 0;
+                  const bool loaded = loadSeen_.exchange(false, std::memory_order_acq_rel);
+                  if (!loaded) return;                    // a plain resume: keep the knobs as they are
+                  if (!projectLoad_.exchange(false, std::memory_order_acq_rel))
+                  {
+                      setNormalised(kMidiCh, keepMidiCh_);                     // a preset: keep MIDI Ch and Theme
+                      setNormalised(kTheme, keepTheme_);
+                  }
+                  quiet_ = (int)(fs_ * 0.3);
+                  shownLed_ = shownNote_ = shownHeld_ = shownMidiReadout_ = -99;
+                  knobPos_ = 0;
+                  knobTimer_ = 0;
+                  for (int k = 0; k < kNumKnobs; ++k) guardKnob_[k] = getNormalised(knobParam(k));
+                  guard_ = (int)(fs_ * 2.0);
+              }
+
+              void parameterChanged(int index, float) override
+              {
+                  if (index != kLoadMark) return;
+                  // A preset or project load writes every parameter in order, Load Mark first of all but Gate: note the
+                  // MIDI Ch and Theme from before it (they come later in the same load), for a preset load to keep.
+                  if (!loadSeen_.load(std::memory_order_acquire))
+                  {
+                      keepMidiCh_ = getNormalised(kMidiCh);
+                      keepTheme_ = getNormalised(kTheme);
+                  }
+                  loadSeen_.store(true, std::memory_order_release);
+              }
+
+              // Every project save carries a marker, so a project load can be told from a preset load.
+              void saveExtraState(std::vector<uint8_t>& out) override { out.insert(out.end(), {'A', 'R', 'P', '1'}); }
+              void loadExtraState(const uint8_t* data, size_t size) override
+              {
+                  if (size >= 4 && std::memcmp(data, "ARP1", 4) == 0) projectLoad_.store(true, std::memory_order_release);
+              }
+
+              bool formatValue(int index, float v, std::string& out) override
+              {
+                  char buf[32];
+                  const int iv = (int)std::lround(v);
+                  if (index >= kLane0 && index < kLedState)
+                  {
+                      const int lane = (index - kLane0) / S;
+                      switch (lane)
+                      {
+                          case kLaneOn:    out = iv ? "On" : "Off"; return true;
+                          case kLaneLen:   std::snprintf(buf, sizeof(buf), "%d", iv); break;
+                          case kLaneRatch: std::snprintf(buf, sizeof(buf), "x%d", iv); break;
+                          case kLaneNote:  std::snprintf(buf, sizeof(buf), iv ? "%+d" : "0", iv); break;
+                          case kLaneShift:
+                              if (iv == 0) std::snprintf(buf, sizeof(buf), "0");
+                              else std::snprintf(buf, sizeof(buf), "%+d %s", iv, getInt(kScale) == 0 ? "st" : "deg");
+                              break;
+                          case kLaneOct:   std::snprintf(buf, sizeof(buf), iv ? "%+d oct" : "0 oct", iv); break;
+                          case kLaneVel:   std::snprintf(buf, sizeof(buf), "%d", iv); break;
+                          default:         std::snprintf(buf, sizeof(buf), "%d %%", iv); break;
+                      }
+                      out = buf;
+                      return true;
+                  }
+                  switch (index)
+                  {
+                      case kOctaves: std::snprintf(buf, sizeof(buf), "%d oct", iv); out = buf; return true;
+                      case kLength:  std::snprintf(buf, sizeof(buf), "%d steps", iv); out = buf; return true;
+                      case kTranspose: std::snprintf(buf, sizeof(buf), iv ? "%+d st" : "0 st", iv); out = buf; return true;
+                      case kMidiCh: case kHeld: std::snprintf(buf, sizeof(buf), "%d", iv); out = buf; return true;
+                      case kLastNote:
+                          if (iv <= 0) out = "-";
+                          else { std::snprintf(buf, sizeof(buf), "%s%d", kNoteNames[(iv - 1) % 12], (iv - 1) / 12 - 2); out = buf; }
+                          return true;
+                      default: return false;
+                  }
+              }
+
+              void process(mpc::ProcessContext& ctx) override
+              {
+                  const int n = ctx.numFrames;
+                  blockNs_ = arpseq::monoNs() + (uint64_t)(1e9 * n / fs_);    // events leave one block later, like audio
+
+                  if (loadSeen_.load(std::memory_order_acquire)) guard_ = 0;   // a newer load is arriving
+                  if (guard_ > 0) applyGuard(n);
+
+                  const mpc::Transport& tr = ctx.transport;
+                  const double bpm = mpc::dsp::safeBpm(tr.bpm);
+                  const double ppqInc = bpm / 60.0 / fs_;
+                  const bool hostRun = tr.playing && tr.ppqValid;
+                  const bool always = getInt(kRun) == 1;
+                  rateBeats_ = kRateBeats[std::max(0, std::min(kNumRates - 1, getInt(kRate)))];
+                  swing_ = (get(kSwing) - 50.0) / 50.0;                       // 0 .. 0.5
+                  tickSamples_ = rateBeats_ * 60.0 / bpm * fs_;
+
+                  if (hostRun != wasHostRun_)
+                  {
+                      if (!hostRun)                                            // transport stopped
+                      {
+                          allOff(blockNs_);
+                          freePpq_ = lastHostPpq_;
+                          freeRunning_ = always && poolSize() > 0;
+                      }
+                      lastTick_ = kNoTick;
+                      wasHostRun_ = hostRun;
+                  }
+
+                  int e = 0;
+                  for (int i = 0; i < n; ++i)
+                  {
+                      const long long now = sampleClock_ + i;
+                      // MIDI in at this sample (notes before the step that falls on the same sample)
+                      for (; e < ctx.numMidiEvents && ctx.midi[e].sampleOffset <= i; ++e)
+                          midiIn(ctx.midi[e], now, hostRun, always);
+
+                      // the clock
+                      bool active = false;
+                      double ppq = 0.0;
+                      if (hostRun) { ppq = tr.ppqPos + (double)i * ppqInc; lastHostPpq_ = ppq; active = true; }
+                      else if (always)
+                      {
+                          if (poolSize() == 0) freeRunning_ = false;          // idle: the next key starts it at once
+                          if (freeRunning_) { ppq = freePpq_; freePpq_ += ppqInc; active = true; }
+                      }
+                      if (active)
+                      {
+                          const double pp = ppq / (2.0 * rateBeats_);
+                          const double pair = std::floor(pp);
+                          const double f = pp - pair;
+                          const long long tick = (long long)pair * 2 + (f >= 0.5 * (1.0 + swing_) ? 1 : 0);
+                          if (tick != lastTick_)
+                          {
+                              const bool jump = lastTick_ == kNoTick || tick != lastTick_ + 1;
+                              lastTick_ = tick;
+                              onTick(tick, hostRun && jump, now);
+                          }
+                      }
+
+                      // scheduled ratchet notes and note offs
+                      if (numPend_ > 0 && nextPend_ <= now) runPending(now, i);
+                      if (held_ > 0 && nextOff_ <= now) runOffs(now, i);
+                  }
+                  for (; e < ctx.numMidiEvents; ++e) midiIn(ctx.midi[e], sampleClock_ + n - 1, hostRun, always);
+                  if (!hostRun && !always && lastTick_ != kNoTick) { lastTick_ = kNoTick; allOff(blockNs_); }
+                  sampleClock_ += n;
+
+                  updateDisplay(n, hostRun || freeRunning_);
+              }
+
+          private:
+              // ---- presets ---------------------------------------------------------------------------------
+              void program(const char* name, std::initializer_list<std::pair<int, float>> overrides, const Pat& pat)
+              {
+                  std::vector<float> v((size_t)kNumParams);      // every parameter; reset() puts MIDI Ch / Theme back
+                  for (int i = 0; i < kNumParams; ++i) v[(size_t)i] = param(i).def;
+                  v[kLength] = (float)pat.length;
+                  for (const auto& o : overrides) v[(size_t)o.first] = o.second;
+                  for (int l = 0; l < kNumLanes; ++l)
+                  {
+                      const char* p = pat.lane[l];
+                      for (int s = 0; p && *p && s < S; ++s)
+                      {
+                          char* end = nullptr;
+                          const long x = std::strtol(p, &end, 10);
+                          if (end == p) break;
+                          v[(size_t)lp(l, s)] = (float)std::max<long>(kLanes[l].lo, std::min<long>(kLanes[l].hi, x));
+                          if (l == kLaneVel && x == 0) v[(size_t)lp(kLaneOn, s)] = 0.0f;   // "0" velocity = a rest
+                          p = end;
+                      }
+                  }
+                  addProgram(name, v);
+              }
+
+              // ---- held notes ------------------------------------------------------------------------------
+              struct Key { uint8_t note, vel; };
+              static constexpr int kMaxKeys = 32;
+
+              void clearKeys() { numKeys_ = numLatched_ = 0; }
+              int poolSize() const { return getInt(kHold) == 1 ? numLatched_ : numKeys_; }
+              const Key* pool() const { return getInt(kHold) == 1 ? latched_ : keys_; }
+
+              static void addKey(Key* list, int& count, int note, int vel)
+              {
+                  for (int k = 0; k < count; ++k)
+                      if (list[k].note == note) { list[k].vel = (uint8_t)vel; return; }
+                  if (count < kMaxKeys) list[count++] = {(uint8_t)note, (uint8_t)vel};
+              }
+              static void removeKey(Key* list, int& count, int note)
+              {
+                  for (int k = 0; k < count; ++k)
+                      if (list[k].note == note)
+                      {
+                          for (int j = k; j < count - 1; ++j) list[j] = list[j + 1];   // keeps the played order
+                          --count;
+                          return;
+                      }
+              }
+
+              void midiIn(const mpc::MidiEvent& ev, long long now, bool hostRun, bool always)
+              {
+                  if (ev.isNoteOn())
+                  {
+                      const bool wasEmpty = numKeys_ == 0;
+                      const bool poolWasEmpty = poolSize() == 0;
+                      if (wasEmpty && getInt(kHold) == 1) numLatched_ = 0;    // Hold: a new chord replaces the old one
+                      const int restart = getInt(kRestart);
+                      const bool newChord = now - lastOnAt_ > (long long)(0.03 * fs_);
+                      if (restart == kNewChord && newChord)
+                      {
+                          // a new chord replaces the old one even if its keys are still down (legato chord changes)
+                          numKeys_ = numLatched_ = 0;
+                          restartPending_ = true;
+                      }
+                      if (restart == kFirstKey && wasEmpty) restartPending_ = true;
+                      addKey(keys_, numKeys_, ev.note(), ev.velocity());
+                      addKey(latched_, numLatched_, ev.note(), ev.velocity());
+                      lastOnAt_ = now;
+                      if (!hostRun && always && !freeRunning_)
+                      {
+                          freeRunning_ = true;                                 // start the free clock: a step now
+                          freePpq_ = 0.0;
+                          lastTick_ = kNoTick;
+                      }
+                      else if (poolWasEmpty && lateStep_ >= 0 && now - lateAt_ < lateWindow())
+                      {
+                          // the step just went by with nothing held (a chord played a little late): play it now
+                          const int s = lateStep_;
+                          lateStep_ = -1;
+                          if (restartPending_)
+                          {
+                              // a restart for a slightly late chord: the pattern starts here, on step 1
+                              restartPending_ = false;
+                              counter_ = 0;
+                              step_ = 0;
+                              remain_ = stepLen(0) - 1;                        // as if step 1 had started on that tick
+                              fireStep(0, now);
+                          }
+                          else fireStep(s, now);
+                      }
+                  }
+                  else if (ev.isNoteOff())
+                      removeKey(keys_, numKeys_, ev.note());
+                  else if (ev.isAllNotesOff())
+                  {
+                      clearKeys();
+                      allOff(blockNs_);
+                  }
+              }
+
+              long long lateWindow() const { return (long long)std::min(0.06 * fs_, 0.5 * tickSamples_); }
+
+              // ---- the pattern clock -----------------------------------------------------------------------
+              int length() const { return std::max(1, std::min(S, getInt(kLength))); }
+              int lane(int l, int s) const { return getInt(lp(l, s)); }
+              int stepLen(int s) const { return std::max(1, std::min(8, lane(kLaneLen, s))); }
+
+              void onTick(long long tick, bool sync, long long now)
+              {
+                  if (restartPending_)
+                  {
+                      restartPending_ = false;
+                      step_ = -1;
+                      remain_ = 0;
+                      counter_ = 0;
+                  }
+                  else if (sync) syncTo(tick);
+                  if (remain_ <= 0)
+                  {
+                      const int len = length();
+                      step_ += 1;
+                      if (step_ >= len || step_ < 0)
+                      {
+                          step_ = 0;
+                          if (getInt(kCycle) == 1) counter_ = 0;
+                      }
+                      remain_ = stepLen(step_);
+                      fireStep(step_, now);
+                  }
+                  remain_ -= 1;
+              }
+
+              // While the MPC plays: put the pattern where the song position says (on start, loops and jumps).
+              void syncTo(long long tick)
+              {
+                  const int len = length();
+                  int total = 0;
+                  for (int s = 0; s < len; ++s) total += stepLen(s);
+                  int pos = floorMod(tick, total);
+                  for (int s = 0; s < len; ++s)
+                  {
+                      const int sl = stepLen(s);
+                      if (pos < sl)
+                      {
+                          if (pos == 0)
+                          {
+                              step_ = s - 1;                       // the step starts on this tick: onTick plays it
+                              remain_ = 0;
+                              if (s == 0 && getInt(kCycle) == 1) counter_ = 0;
+                              if (s == 0) step_ = len - 1;         // so onTick wraps to 0 (and Cycle Pattern resets)
+                          }
+                          else
+                          {
+                              step_ = s;                           // mid-step: wait for the next one
+                              remain_ = sl - pos;
+                          }
+                          return;
+                      }
+                      pos -= sl;
+                  }
+              }
+
+              // ---- notes -----------------------------------------------------------------------------------
+              int scaleDegree(int note) const        // nearest scale note (ties go down) as a degree count from Root C-1
+              {
+                  const Scale& sc = kScales[std::max(0, std::min(kNumScales - 1, getInt(kScale)))];
+                  const int rel = note - getInt(kRoot);
+                  const int oct = floorDiv(rel, 12);
+                  const int pc = rel - 12 * oct;
+                  int best = 0, bestDist = 99;
+                  for (int k = 0; k <= sc.n; ++k)
+                  {
+                      const int p = k < sc.n ? sc.steps[k] : 12;
+                      const int d = std::abs(pc - p);
+                      if (d < bestDist) { bestDist = d; best = k; }
+                  }
+                  return oct * sc.n + best;
+              }
+
+              int degreeNote(int degree) const
+              {
+                  const Scale& sc = kScales[std::max(0, std::min(kNumScales - 1, getInt(kScale)))];
+                  const int oct = floorDiv(degree, sc.n);
+                  return getInt(kRoot) + 12 * oct + sc.steps[degree - oct * sc.n];
+              }
+
+              // The pool note for counter value c: notes in Order, spread over Octaves.
+              bool pickNote(long long c, int& note, int& vel) const
+              {
+                  const int count = poolSize();
+                  if (count <= 0) return false;
+                  Key sorted[kMaxKeys];
+                  std::memcpy(sorted, pool(), sizeof(Key) * (size_t)count);
+                  const int order = getInt(kOrder);
+                  if (order != kPlayed)
+                      std::sort(sorted, sorted + count, [](const Key& a, const Key& b) { return a.note < b.note; });
+                  const int octs = std::max(1, std::min(4, getInt(kOctaves)));
+                  const int m = count * octs;
+                  int idx;
+                  switch (order)
+                  {
+                      case kDown: idx = m - 1 - floorMod(c, m); break;
+                      case kUpDown: case kDownUp:
+                      {
+                          const int period = m > 1 ? 2 * m - 2 : 1;
+                          const int k = floorMod(c, period);
+                          idx = k < m ? k : period - k;
+                          if (order == kDownUp) idx = m - 1 - idx;
+                          break;
+                      }
+                      case kRandom: idx = (int)(hash32((uint32_t)(c * 2654435761LL) + 99u) % (uint32_t)m); break;
+                      default: idx = floorMod(c, m); break;                   // Up, Played
+                  }
+                  note = sorted[idx % count].note + 12 * (idx / count);
+                  vel = sorted[idx % count].vel;
+                  return true;
+              }
+
+              void fireStep(int s, long long now)
+              {
+                  if (lane(kLaneOn, s) == 0)
+                  {
+                      if (getInt(kRests) == 1 && poolSize() > 0) ++counter_;
+                      lateStep_ = -1;
+                      return;
+                  }
+                  int base, played;
+                  if (!pickNote(counter_ + lane(kLaneNote, s), base, played))
+                  {
+                      lateStep_ = s;                                           // nothing held: maybe a late chord
+                      lateAt_ = now;
+                      return;
+                  }
+                  lateStep_ = -1;
+                  const Motif& motif = kMotifs[std::max(0, std::min(kNumMotifs - 1, getInt(kMotif)))];
+                  const int motifStep = motif.v[floorMod(counter_, motif.n)] * (getInt(kMotifFlip) == 1 ? -1 : 1);
+                  ++counter_;
+
+                  int note = base + 12 * lane(kLaneOct, s) + getInt(kTranspose);
+                  const int shift = lane(kLaneShift, s) + motifStep;
+                  if (getInt(kScale) != 0) note = degreeNote(scaleDegree(note) + shift);
+                  else note += shift;
+                  while (note > 127) note -= 12;
+                  while (note < 0) note += 12;
+
+                  int vel = lane(kLaneVel, s);
+                  if (getInt(kVelMode) == 1) vel = played + vel - 100;
+                  vel = std::max(1, std::min(127, vel));
+
+                  const int r = std::max(1, std::min(4, lane(kLaneRatch, s)));
+                  const double stepSamples = stepLen(s) * tickSamples_;
+                  const double sub = stepSamples / r;
+                  const int gate = std::max(32, (int)(sub * lane(kLaneGate, s) * 0.01 * get(kGateScale) * 0.01));
+                  for (int k = 0; k < r; ++k)
+                  {
+                      const long long at = now + (long long)std::llround(k * sub);
+                      if (k == 0) noteOn(note, vel, at, gate, now);
+                      else schedule(at, note, vel, gate);
+                  }
+                  lastNote_ = note;
+              }
+
+              // ---- scheduled ratchet notes -----------------------------------------------------------------
+              struct Pend { long long at; int gate; uint8_t note, vel; };
+              static constexpr int kMaxPend = 64;
+
+              void schedule(long long at, int note, int vel, int gate)
+              {
+                  if (numPend_ >= kMaxPend) return;
+                  pend_[numPend_++] = {at, gate, (uint8_t)note, (uint8_t)vel};
+                  nextPend_ = std::min(nextPend_, at);
+              }
+
+              void runPending(long long now, int)
+              {
+                  long long next = kFar;
+                  for (int k = 0; k < numPend_;)
+                  {
+                      if (pend_[k].at <= now)
+                      {
+                          noteOn(pend_[k].note, pend_[k].vel, now, pend_[k].gate, now);
+                          pend_[k] = pend_[--numPend_];
+                      }
+                      else { next = std::min(next, pend_[k].at); ++k; }
+                  }
+                  nextPend_ = next;
+              }
+
+              // ---- MIDI out (see AlsaMidiOut.h) -------------------------------------------------------------
+              uint64_t nsAt(long long sample) const
+              {
+                  // blockNs_ is the time of this block's first sample, one block late
+                  return blockNs_ + (uint64_t)(1e9 * (double)std::max<long long>(0, sample - sampleClock_) / fs_);
+              }
+
+              void noteOn(int note, int vel, long long at, int gate, long long)
+              {
+                  const uint64_t t = nsAt(at);
+                  if (offAt_[note] >= 0) noteOff(note, t);                     // retrigger: end the old one first
+                  const int ch = std::max(1, std::min(16, getInt(kMidiCh))) - 1;
+                  if (!midi_.push(t, (uint8_t)(0x90 | ch), (uint8_t)note, (uint8_t)vel)) return;
+                  noteCh_[note] = (uint8_t)ch;
+                  offAt_[note] = at + gate;
+                  nextOff_ = std::min(nextOff_, offAt_[note]);
+                  ++held_;
+              }
+
+              void noteOff(int note, uint64_t t)
+              {
+                  if (offAt_[note] < 0) return;
+                  midi_.push(t, (uint8_t)(0x80 | noteCh_[note]), (uint8_t)note, 0);
+                  offAt_[note] = -1;
+                  --held_;
+              }
+
+              void runOffs(long long now, int)
+              {
+                  long long next = kFar;
+                  for (int k = 0; k < 128; ++k)
+                  {
+                      if (offAt_[k] < 0) continue;
+                      if (offAt_[k] <= now) noteOff(k, nsAt(now));
+                      else next = std::min(next, offAt_[k]);
+                  }
+                  nextOff_ = next;
+              }
+
+              void allOff(uint64_t t)
+              {
+                  numPend_ = 0;
+                  nextPend_ = kFar;
+                  if (held_ > 0)
+                      for (int k = 0; k < 128; ++k) noteOff(k, t);
+                  held_ = 0;
+                  nextOff_ = kFar;
+              }
+
+              // ---- display ---------------------------------------------------------------------------------
+              // the knobs reported and guarded after a load: Gate, Run .. GATE 16, MIDI Ch, Theme, Motif, Motif Flip
+              static constexpr int kNumKnobs = 1 + (kLedState - kRun) + 4;
+              static int knobParam(int k)
+              {
+                  if (k == 0) return kGateScale;
+                  if (k >= kNumKnobs - 4) return kMidiCh + (k - (kNumKnobs - 4));
+                  return kRun + k - 1;
+              }
+
+              void updateDisplay(int n, bool running)
+              {
+                  if (quiet_ > 0) { quiet_ = std::max(0, quiet_ - n); return; }
+
+                  knobTimer_ += n;                                             // after a load: the knobs, a few at a time
+                  if (knobPos_ < kNumKnobs && knobTimer_ >= kTick)
+                  {
+                      knobTimer_ = 0;
+                      for (int k = 0; k < kBatch && knobPos_ < kNumKnobs; ++k, ++knobPos_)
+                          notifyHostParameterChanged(knobParam(knobPos_));
+                  }
+
+                  const int head = running && step_ >= 0 && step_ < length() ? step_ + 1 : 0;
+                  const int led = (length() - 1) * (S + 1) + head;
+                  if (led != shownLed_) { shownLed_ = led; report(kLedState, (float)led); }
+
+                  reportTimer_ += n;
+                  if (reportTimer_ < kTick * 4) return;                       // the rest about 40 times a second
+                  reportTimer_ = 0;
+                  const int last = lastNote_ < 0 ? 0 : lastNote_ + 1;
+                  if (last != shownNote_) { shownNote_ = last; report(kLastNote, (float)last); }
+                  const int held = std::min(16, poolSize());
+                  if (held != shownHeld_) { shownHeld_ = held; report(kHeld, (float)held); }
+                  static const int stateFrame[] = {0, 1, -1, 2, 3};            // Off, Opening, (Ready), No ALSA, Failed
+                  const int st = std::max(0, std::min(4, (int)midi_.state()));
+                  const int fr = st == 2 ? 4 + std::max(1, std::min(16, getInt(kMidiCh))) - 1 : stateFrame[st];
+                  if (fr != shownMidiReadout_) { shownMidiReadout_ = fr; report(kMidiReadout, (float)fr); }
+              }
+
+              void report(int index, float plain)
+              {
+                  set(index, plain);
+                  notifyHostParameterChanged(index);
+              }
+
+              // For 2 s after a load, any knob that differs from what was loaded is put back.
+              void applyGuard(int n)
+              {
+                  guard_ = std::max(0, guard_ - n);
+                  for (int k = 0; k < kNumKnobs; ++k)
+                  {
+                      const int idx = knobParam(k);
+                      if (std::fabs(getNormalised(idx) - guardKnob_[k]) > 1e-6f)
+                      {
+                          setNormalised(idx, guardKnob_[k]);
+                          notifyHostParameterChanged(idx);
+                      }
+                  }
+              }
+
+              static constexpr int kBatch = 16, kTick = 256;
+              static constexpr long long kNoTick = -(1LL << 60), kFar = (1LL << 62);
+
+              double fs_ = 44100.0;
+              double rateBeats_ = 0.25, swing_ = 0.0, tickSamples_ = 5512.5;
+              double freePpq_ = 0.0, lastHostPpq_ = 0.0;
+              bool freeRunning_ = false, wasHostRun_ = false;
+              long long lastTick_ = kNoTick;
+
+              // pattern and arp state
+              int step_ = -1, remain_ = 0;
+              long long counter_ = 0;
+              bool restartPending_ = false;
+              int lateStep_ = -1;
+              long long lateAt_ = 0, lastOnAt_ = -(1LL << 40);
+              int lastNote_ = -1;
+
+              Key keys_[kMaxKeys] = {}, latched_[kMaxKeys] = {};
+              int numKeys_ = 0, numLatched_ = 0;
+
+              Pend pend_[kMaxPend] = {};
+              int numPend_ = 0;
+              long long nextPend_ = kFar;
+
+              std::atomic<bool> loadSeen_{false};
+              std::atomic<bool> projectLoad_{false};
+              float keepMidiCh_ = 0.0f, keepTheme_ = 1.0f;
+
+              // display
+              int shownLed_ = -99, shownNote_ = -99, shownHeld_ = -99, shownMidiReadout_ = -99;
+              int reportTimer_ = 0, quiet_ = 0;
+              int knobPos_ = kNumKnobs, knobTimer_ = 0;
+              float guardKnob_[kNumKnobs] = {};
+              int guard_ = 0;
+
+              // MIDI out
+              arpseq::AlsaMidiOut midi_;
+              uint64_t blockNs_ = 0;
+              long long sampleClock_ = 0;
+              long long offAt_[128];                    // absolute sample of each held note's off (-1 = not held)
+              long long nextOff_ = kFar;
+              uint8_t noteCh_[128] = {};
+              int held_ = 0;
+          };
+
+          MPC_PLUGIN_ENTRY(ArpSeq)
+          ASEOF
+          mkdir -p "$(dirname "src/AlsaMidiOut.h")"
+          cat > "src/AlsaMidiOut.h" <<'ASEOF'
+          // AlsaMidiOut - MIDI output for an MPC plugin through its own ALSA sequencer port (gltchsqnz, MIT licence)
+          //
+          // The MPC host throws away a plugin's VST MIDI output, but the MPC runs on Linux and lists ALSA sequencer
+          // clients as MIDI inputs. So the plugin opens its own sequencer client ("Arp Seq"), creates one output port
+          // ("MIDI Out", readable + subscribable, generic MIDI application port) and sends events to its subscribers.
+          // On the MPC, pick that port as the MIDI input of a track. (The same route as the gltchsqnz Acid and
+          // Euclid plugins: snd_seq_open("default", OUTPUT), snd_seq_set_client_name, snd_seq_create_simple_port
+          // with caps READ | SUBS_READ and type MIDI_GENERIC | APPLICATION, events sent direct to subscribers.)
+          //
+          // libasound is loaded with dlopen when MIDI is first switched on, so the plugin does not depend on it:
+          // without it (or on a desktop host) the state just reads "No ALSA".
+          // Threads: the audio thread only pushes events into a lock-free ring (time-stamped with CLOCK_MONOTONIC);
+          // a sender thread owns the ALSA handle, opens it, and sends each event when its time comes.
+
+          #pragma once
+          #include <atomic>
+          #include <cstdint>
+          #include <cstring>
+          #include <cstdio>
+          #include <thread>
+          #include <dlfcn.h>
+          #include <time.h>
+
+          namespace arpseq {
+
+          inline uint64_t monoNs()
+          {
+              timespec ts;
+              clock_gettime(CLOCK_MONOTONIC, &ts);
+              return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+          }
+
+          class AlsaMidiOut
+          {
+          public:
+              enum State { kOff = 0, kOpening, kReady, kNoAlsa, kFailed };
+
+              ~AlsaMidiOut() { stop(); }
+
+              // UI thread (prepare): start the sender thread once. Nothing is opened until enable(true).
+              void start()
+              {
+                  if (thread_.joinable()) return;
+                  running_.store(true);
+                  thread_ = std::thread([this] { main(); });
+              }
+              void stop()
+              {
+                  running_.store(false);
+                  if (thread_.joinable()) thread_.join();
+              }
+
+              void enable(bool on) { wanted_.store(on, std::memory_order_relaxed); }
+              State state() const { return (State)state_.load(std::memory_order_relaxed); }
+
+              // Audio thread: queue a 3-byte channel message to be sent at dueNs. Returns false if the ring is full.
+              bool push(uint64_t dueNs, uint8_t status, uint8_t d1, uint8_t d2)
+              {
+                  const uint32_t w = write_.load(std::memory_order_relaxed);
+                  if (w - read_.load(std::memory_order_acquire) >= kRing) return false;
+                  Ev& e = ring_[w % kRing];
+                  e.due = dueNs; e.status = status; e.d1 = d1; e.d2 = d2;
+                  write_.store(w + 1, std::memory_order_release);
+                  return true;
+              }
+
+          private:
+              struct Ev { uint64_t due; uint8_t status, d1, d2; };
+              static constexpr uint32_t kRing = 2048;
+
+              // The parts of ALSA's snd_seq_event_t used here (28 bytes, alsa/seq_event.h).
+              struct SeqEvent
+              {
+                  uint8_t type, flags, tag, queue;
+                  uint32_t time[2];
+                  uint8_t srcClient, srcPort, dstClient, dstPort;
+                  uint8_t data[12];
+              };
+              static_assert(sizeof(SeqEvent) == 28, "snd_seq_event_t is 28 bytes");
+              enum { kNoteOn = 6, kNoteOff = 7, kController = 10, kQueueDirect = 253, kSubscribers = 254, kUnknown = 253 };
+
+              using OpenFn = int (*)(void**, const char*, int, int);
+              using NameFn = int (*)(void*, const char*);
+              using PortFn = int (*)(void*, const char*, unsigned, unsigned);
+              using SendFn = int (*)(void*, SeqEvent*);
+              using CloseFn = int (*)(void*);
+
+              bool open()
+              {
+                  state_.store(kOpening);
+                  lib_ = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
+                  if (!lib_) { state_.store(kNoAlsa); return false; }
+                  auto open = (OpenFn)dlsym(lib_, "snd_seq_open");
+                  auto name = (NameFn)dlsym(lib_, "snd_seq_set_client_name");
+                  auto port = (PortFn)dlsym(lib_, "snd_seq_create_simple_port");
+                  send_ = (SendFn)dlsym(lib_, "snd_seq_event_output_direct");
+                  close_ = (CloseFn)dlsym(lib_, "snd_seq_close");
+                  if (!open || !name || !port || !send_ || !close_) { state_.store(kNoAlsa); return false; }
+                  if (open(&seq_, "default", 1 /* SND_SEQ_OPEN_OUTPUT */, 0) < 0 || !seq_) { seq_ = nullptr; state_.store(kFailed); return false; }
+                  static std::atomic<int> instances{0};
+                  const int k = ++instances;
+                  char client[32];
+                  if (k == 1) std::snprintf(client, sizeof(client), "Arp Seq");
+                  else std::snprintf(client, sizeof(client), "Arp Seq %d", k);
+                  name(seq_, client);
+                  port_ = port(seq_, "MIDI Out", 0x01 | 0x20 /* CAP_READ | CAP_SUBS_READ */,
+                               0x02 | 0x100000 /* TYPE_MIDI_GENERIC | TYPE_APPLICATION */);
+                  if (port_ < 0) { close_(seq_); seq_ = nullptr; state_.store(kFailed); return false; }
+                  state_.store(kReady);
+                  return true;
+              }
+
+              void sendNow(const Ev& e)
+              {
+                  SeqEvent ev;
+                  std::memset(&ev, 0, sizeof(ev));
+                  const uint8_t hi = e.status & 0xF0, ch = e.status & 0x0F;
+                  if (hi == 0x90 && e.d2 > 0) ev.type = kNoteOn;
+                  else if (hi == 0x80 || hi == 0x90) ev.type = kNoteOff;
+                  else if (hi == 0xB0) ev.type = kController;
+                  else return;
+                  ev.queue = kQueueDirect;
+                  ev.srcPort = (uint8_t)port_;
+                  ev.dstClient = kSubscribers;
+                  ev.dstPort = kUnknown;
+                  if (ev.type == kController)
+                  {
+                      ev.data[0] = ch;
+                      const uint32_t param = e.d1, value = e.d2;
+                      std::memcpy(ev.data + 4, &param, 4);
+                      std::memcpy(ev.data + 8, &value, 4);
+                  }
+                  else
+                  {
+                      ev.data[0] = ch; ev.data[1] = e.d1; ev.data[2] = ev.type == kNoteOn ? e.d2 : 0;
+                  }
+                  send_(seq_, &ev);
+              }
+
+              void main()
+              {
+                  while (running_.load())
+                  {
+                      if (wanted_.load(std::memory_order_relaxed) && !seq_ && state_.load() == kOff) open();
+                      const uint64_t now = monoNs();
+                      uint32_t r = read_.load(std::memory_order_relaxed);
+                      while (r != write_.load(std::memory_order_acquire))
+                      {
+                          const Ev& e = ring_[r % kRing];
+                          if (e.due > now + 500000ull) break;                // not yet (0.5 ms early is fine)
+                          if (seq_) sendNow(e);
+                          read_.store(++r, std::memory_order_release);
+                      }
+                      timespec ts{0, 1000000};                                // 1 ms
+                      nanosleep(&ts, nullptr);
+                  }
+                  // send what is left (the note offs queued when the plugin closed), then close
+                  uint32_t r = read_.load();
+                  while (seq_ && r != write_.load()) { sendNow(ring_[r % kRing]); ++r; }
+                  read_.store(r);
+                  if (seq_) { close_(seq_); seq_ = nullptr; }
+                  if (lib_) { dlclose(lib_); lib_ = nullptr; }
+              }
+
+              Ev ring_[kRing];
+              std::atomic<uint32_t> write_{0}, read_{0};
+              std::atomic<bool> running_{false}, wanted_{false};
+              std::atomic<int> state_{kOff};
+              std::thread thread_;
+              void* lib_ = nullptr;
+              void* seq_ = nullptr;
+              int port_ = -1;
+              SendFn send_ = nullptr;
+              CloseFn close_ = nullptr;
+          };
+
+          } // namespace arpseq
+          ASEOF
+          mkdir -p "$(dirname "make_silver.py")"
+          cat > "make_silver.py" <<'ASEOF'
+          #!/usr/bin/env python3
+          """Arp Seq - brushed silver skin (Light silver / Dark gunmetal themes).
+
+          Same design language as the other gltchsqnz plugins: a brushed-aluminium version of the SDK's UI kit (turned
+          knobs with blue arcs, blue segment buttons), the gltchsqnz logo bottom right with the bold title to its
+          left, and the button names painted under the buttons. On top of the SDK's gen_ui.py output it draws:
+
+            * ARP      : rate, order, octaves, length, restart, cycle, hold, swing, root, scale, transpose, gate, motif,
+                         motif flip, and a readout (step LEDs, the last note played, how many notes are held).
+            * Lanes    : STEPS / LENGTH / RATCH (F2), NOTE / SHIFT / OCT (F3), VEL / GATE (F4): sub-tabs, press the key
+                         again for the next lane. Each shows the 16 steps of one lane in a dark well: a vertical bar per
+                         step (a Knob film strip with vertical drag; pads on STEPS), its value underneath (an Image film
+                         strip on the same parameter), step LEDs above (pattern length + playhead) and the Q-Links on
+                         steps 1-4 / 5-8 / 9-12 / 13-16. Length, Rate and Order under the well.
+            * SETTINGS : MIDI Ch, Vel Mode, Rests, Run, Theme and the MIDI port readout.
+
+          Two themes chosen by the plugin's Theme parameter: every page background is a two-frame film strip (Light,
+          Dark) bound to Theme, and every control slot is there twice, each shown only for its theme.
+          The result goes to ./skins/, which build.py copies verbatim into "Plugin Skins/".
+
+          Needs build/params.json first:   python tools/build.py "plugins/Arp Seq" --target native
+          Run from anywhere:               python "plugins/Arp Seq/make_silver.py"
+
+          Standard library only. Nothing here changes the SDK; the silver theme is registered inside this process.
+          """
+
+          import base64
+          import math
+          import os
+          import shutil
+          import struct
+          import sys
+          import zlib
+
+          HERE = os.path.dirname(os.path.abspath(__file__))
+          SDK = os.path.dirname(os.path.dirname(HERE))          # plugins/<Name>/ -> SDK root
+          sys.path.insert(0, os.path.join(SDK, "tools"))
+
+          import make_ui_kit as K   # noqa: E402
+          import gen_ui             # noqa: E402
+
+          ACCENT = "ff1d5fd6"       # the lit colour (knob arcs). Change it here.
+
+          # Button colours (brushed blue).
+          BTN_OFF = ((70, 120, 215, 255), (36, 78, 170, 255))     # top -> bottom, resting
+          BTN_ON = ((90, 158, 255, 255), (40, 112, 238, 255))     # top -> bottom, selected
+          BTN_EDGE_ON = (205, 228, 255, 255)
+          BTN_EDGE_OFF = (16, 40, 92, 255)
+
+          # Logo and text on the page.
+          LOGO_PLATE = 128          # logo size in screen pixels: about 1.5 cm on the 7" MPC screens (~85 px/cm)
+          LOGO_MARGIN = 26          # gap from the bottom-right corner of the screen
+          TITLE_GAP = 24            # gap between the title and the logo
+          TEXT_BLACK = (14, 15, 17)
+          INK_MUTED = (61, 65, 72)
+
+
+          LOGO = (                  # the gltchsqnz invader, 8 x 7 cells
+              ".#....#.",
+              "..#..#..",
+              ".######.",
+              "##.##.##",
+              "########",
+              ".#....#.",
+              "..#..#..",
+          )
+
+          SILVER_GREYS = {
+              "bg":         "ffc4c7cd",   # page colour
+              "body":       "ffb4b8bf",   # knob / button body
+              "bodyLight":  "fff0f1f4",   # lit edge
+              "bodyDark":   "ff6f737b",   # shaded edge, grooves
+              "track":      "ff7c8089",   # unfilled arc / fader groove
+              "outline":    "ff25272b",
+              "pointer":    "ff1e2023",   # dark pointer on the light knob face
+              "thumb":      "ffd0d3d8",
+              "thumbLight": "fff4f5f7",
+              "thumbDark":  "ff9a9ea6",
+              "ledOff":     "ff9a9ea6",
+              "textOn":     "ff111214",
+          }
+
+          # 1.4.0: two themes, switched on the MPC by the Theme parameter (0 = Light, 1 = Dark: the order of its
+          # choices, and of the frames in every two-frame background strip). Light is the 1.3.x silver look.
+          THEMES = {
+              "Light": {
+                  "text": (14, 15, 17), "muted": (61, 65, 72), "greys": dict(SILVER_GREYS),
+                  "face": 188, "bezel": ((96, 100, 108, 255), (236, 238, 242, 255)),
+                  "panel": ((214, 217, 222, 255), (196, 199, 205, 255)), "amp": 7.0,
+                  "labelText": "ff16181b", "labelMuted": "ff3d4148",
+              },
+              "Dark": {
+                  "text": (244, 246, 250), "muted": (150, 156, 166),
+                  "greys": {"bg": "ff42464d", "body": "ff4a4e56", "bodyLight": "ff9aa0aa", "bodyDark": "ff16181c",
+                            "track": "ff24272c", "outline": "ff08090b", "pointer": "fff4f6fa", "thumb": "ff6a6f78",
+                            "thumbLight": "ff9aa0aa", "thumbDark": "ff4a4e56", "ledOff": "ff9a9ea6", "textOn": "fff4f6fa"},
+                  "face": 104, "bezel": ((18, 19, 22, 255), (118, 123, 132, 255)),
+                  "panel": ((62, 66, 73, 255), (52, 55, 61, 255)), "amp": 8.5,
+                  "labelText": "fff4f6fa", "labelMuted": "ffb9bec7",
+              },
+          }
+          THEME_ORDER = ("Light", "Dark")
+          DARK_PREFIX = "dark_"                       # kit images of the Dark theme: dark_knob_uni.png ...
+          DARK_KIT = ("knob_uni", "knob_bi", "fader_h_uni", "fader_h_bi")
+          THEME = THEMES["Light"]
+
+
+          def set_theme(name):
+              """Point the drawing code at a theme (text colours, greys, knob faces, panels, brushing)."""
+              global THEME, TEXT_BLACK, INK_MUTED
+              THEME = THEMES[name]
+              TEXT_BLACK, INK_MUTED = THEME["text"], THEME["muted"]
+              K.GREYS.update(THEME["greys"])
+
+          # Pre-rendered text (Poppins Bold, SIL OFL), 8-bit alpha, zlib + base64.
+          # TEXT_MASKS key: (width, height, baseline row, data). The title is one mask; every other text is put
+          # together from the glyph atlases below (GLYPHS[size] = (line height, baseline, {char: (advance, x offset,
+          # width, data)})) by compose_text(), and added to TEXT_MASKS under its key.
+          TEXT_MASKS = {
+              'title': (122, 30, 22,
+                  "eNrtVltIlEEUns2SsjJTKy3LCoMewociCowuUBZJUGQplmbRlbKL0IWE6sGEFMr2oaKgqDAK7aEQL+S6eVkLk0jsokVka63irpu4"
+                  "uupuNc0581/mX3+JNXrzPOz/zTfnzDf/zDnnX0LQDK0ULJ+MwGZnVdgG3G3FR0NGEr0ChWlHgN+RAdmDVLLu9BEoX5eC4/2OfEgF"
+                  "O+13+DiHFHrX38gUUZj+Wuxv/CY5tGeCTOEwmcy++ilLGawtsg7aSxINQqQZp5yV9V4EdyQ6/KS509v34fY61XPJndZBR01GYDI6"
+                  "ao6sF36StMqrnJRekAYpN6TtlU1W13MCUTWRkOhmQF84u6tXfpVnkVIK5/zmxLtMUXmym2H3cWCeapSzeqiq3KQc6mvlZEgfjA8A"
+                  "2lbLrALJq8IF2BcgdU8hPKJyGuDCEEhST5ioPEAFZcFyFeW3MHxs0NzdTo1vI2xzt+8Kkms54K3kCTwOispUq9xfXYN7oT9nySrZ"
+                  "ODatG6MKh/YgZzU18NdjeTKlm79uncWjUZ7xE3JrPEkCqmZ4ZdMMQiIqER6XZaZ+5nPfjMtkCm+tP5mdw0wTwFZCMtCnLoqQWbWi"
+                  "8jGA9wgJcrHn72hR+fnqcGXQHgww2Aa4QnnDOa/kHb4/NE49wRyEc3EihpTCw4FLhdkF5XqAGxkoAHBGUG4cKwzyOM4F/EloYql1"
+                  "snZTDBDffe90A6eM3D9fVY4B1AX7TcBwMbfFo5d6YzpglyalojNrec20TWMjj6/yVk7t4877VOXzgDqLmeE50VhVLFVHeQ92HN9e"
+                  "NK8Qfa7oKa/n1F7uuV9VbvFxvCT2sKGnfQVwy9A+eAv4ZgZsYolws8m7Uood0FLfLVoN+so8w0IxQ8rlNR29zDIAHQDezUAZ9jmc"
+                  "XZ/OLFFKus4wnwzL91Wmq/SVqWk6qwoLwiOy8ke83vmsZF9KFcRLhZ5nybkFypXeJ+QEUhZWVVFqVQW0D1G+OYwy7a+q5h9jb6Ss"
+                  "bOQt4kUVbx+PoMQ5bDe951Fx7KBc3M0idpJ4BFIR82xzBg6jrNhFNbPcmonlwO3QUPj5OqTTPe/Cs0FeaBHSm3WV65WwhvFq8iSI"
+                  "qXyOc5cF6nkQfqqKFMImKU/AozmrLISJXqirnCwvWDpJzNs1Sm24Dstcmkv+q3BtotRvjBLzIE1Sxl5NFyrr5OB9Busqk5UPrR5H"
+                  "yXbtl4kEJhU0/xj4aj4RoXLhp8x2b9ebvFiViito83QUbyLafwZ/M802/tFGlUeVR5X/l/IfNUlUHQ=="),
+          }
+          GLYPHS = {
+              'cap': (24, 18, {
+                  ' ': (3.5, 0, 1, "eNpjYMAOAAAYAAE="),
+                  'A': (12.16, 0, 12, "eNpjYKAN2Pv//xNmCFP+3////z0h7AYg8/9qMJPx/v97O/7/FAaxnf//b475/z8PxF7y/78G95f/54FM/m//r0pIbPz/35CBIf0/FExiYDgJY79l1/r/fzdI18z//0O7//9PBrEd/v/fTi1/AADz9EIP"),
+                  'B': (10.88, 0, 11, "eNpjYKAm+A8C32/UsUOZQDAXxHwdE9v89/97EPMBA4Pql//n4Qqu6MGYf+dxQ9VO+f9/HlQtwxuIttcxMb3//z9EmFsHZX67ks9EBZcDALIIT5g="),
+                  'C': (12.58, 0, 13, "eNpjYKAlUOi98fXzyQJ2ENvv038wOCXIwKD59f//DdkV9///38rAMPf//1agvPDuI4elGB7+/8cD1/7j/0uEWQ///+WGc+b9/98MpIS2H9gvxaD17f//dVlld///3w4UC/gMseesEEih0oRb314dTWOnts8ATOM9vg=="),
+                  'D': (12.0, 0, 12, "eNpjYKAB+A8E325NVoOxQdxIMPt1TO6m//9/6IHYD4Aibf//L4Sxef79fwRjM7z6/wPG5vr7/yGMXQ9VDzRnPdAcfYT5ETB7b09Ro6JXADEVSfY="),
+                  'E': (8.92, 0, 9, "eNpjYKAM/IcAFMbrGCAAMR4gq2lAYYDU6KGogetCN5AsAABXYzty"),
+                  'F': (9.03, 0, 9, "eNpjYKAM/IeABmTG6xgg0AMyHiCraUBhvAYrQVaDk0EWAACNBjLv"),
+                  'G': (12.58, 0, 13, "eNpjYKAl0Jhx7/uTXQGMIHbEt/9gMJeJgUHn+///SzLqXv//n8jAMP///wqQ2owMLwaGR///cjDEgAEDw4//LxkYILpAMv+44ZwF//83APWwnfz/joFB98f//+tyCs7+/18OFIv6DlE0jwlkq/bs+z9eb/Olus8A4IdJww=="),
+                  'H': (12.06, 0, 12, "eNpjYKAB+P//AYh68P8/sWwYQGe/jgGC18Sbg2BTCQAAqexJDw=="),
+                  'I': (4.88, 0, 5, "eNpjYCAM/v9/QA6BFwAAJ3ofiw=="),
+                  'J': (9.53, 0, 10, "eNpjYKAe+P//AWWsY2f2MrD//3+HgeHc//8zl/7/v5uBIfDffyD45wNUY7vn9ftDrpS5EQCN3yp1"),
+                  'K': (11.5, 0, 12, "eNpjYKAB+P//AZBc+f//Qii7/P//o+wQttvf/w/FIGqU3v7/rAdR/+Li/3/+UL1AcAxmzvOz//9Xw8yUe/X/XyDMfIff/7/ow+zK////oTjM3kVA/ezU8goAmZFDVg=="),
+                  'L': (7.88, 0, 8, "eNpjYCAT/P//gEL6sYSEBA+QBoEGOE0iAAA5uyca"),
+                  'M': (15.14, 0, 15, "eNpjYKAX+P///xQwYyKQBeZ+4gHyON/DuP8zgdyk/3DuZSD3FIz78c9/Wwbj/38+QbgPtvxfzjDn/9YHUG7Q/19qX/4Hw7isr/7f/P+aDcZl6AOaMoEBztUGcvUQXIaT/88wQLg0AwAqK2Yy"),
+                  'N': (12.41, 0, 12, "eNpjYKAB+P//jxGQevD/P4j9/wwzgv0/H4n9SRrGfvX0/zoY+0Hw//9+MDbDpv8PX8LYcl9AuiBshkIkNvNZBJvB+A+ITSUAAMEPUNw="),
+                  'O': (12.97, 0, 13, "eNpjYKAlEKm/8On96TIeENv6+X8wuKvDwCD39v//bfmlx/7/fyDAMOX//06gPNOq///LGO7//wdWrf3//z6GH/9fgY3h+v//OsM9hMxehqkQPYwr/v8vZpAHm1Z85P//e3xAe15A7LmjBXZBw8XPH86UclPbZwADEEfi"),
+                  'P': (10.3, 0, 10, "eNpjYKAK+A8E/15vMIWwgOCnJZD1OiZx9f//m4GsBwwMvP//XweLJQDFNsHVmcP0GjFA1EHNw8eiAAAAAQU9IA=="),
+                  'Q': (13.0, 0, 14, "eNpjYKADEKm/8On96TIeMMf6+X8wuKsN5Mi9/f9/W37psf//7/MzMEz5/78TKMi06v//EgaG+///gXVo//+/j4Hhx/9XYO1c///fYGC4h5A7wMAwFaKPccX//6UMDPJgM4uP/P//gA9k3wuIfU+0IG5puPj50/f/71QRzgv5//86P4K78P//7czkehUAtfVQPQ=="),
+                  'R': (10.77, 0, 11, "eNpjYKAm+A8C73Y4wZj///8LADFfx8RN+///Ioj5ACj35v83qOjk//8vwNX+8YUxz9qBTXig++f/bQ4Ik2HS//+tUKbAq/+/tKGGpfz/f5SRcpcDAJsIShs="),
+                  'S': (10.14, 0, 10, "eNpjYKAO8Nj65PvteSoMDEX/weCrGcPL///6sm/9/7+V4cP/T5wMei0t+Qz9///fq9cHaWDMuw1UdjMZrFu77OH//2UM1Q0VDAzi//9fYrjw///8pMX//+9lcPsJNu+XIwODwYpnv15vMKPInQCIZD0f"),
+                  'T': (9.75, 0, 10, "eNpjYKAK+A8DSKyYmJj//18DSYiCB3Cl1GCRCwAMdi3w"),
+                  'U': (11.62, 0, 12, "eNpjYKAB+P//AZyihP3n/2Mgk/n//zsMDA///xFjYDD7/38/A8PE//8v5JQ8+v8/m4FB6MZ/MNjBClTK23L128fjWczU8woAPPxBtQ=="),
+                  'V': (12.05, 0, 12, "eNpjYKA+WPn/fzCIdv3/f7Pn//9rQOx5//+HMD/7/42XgYH9/f+3bAzd///HMDAE/P8/lYFB+///LWBtpkCVZ/7/EuT5+v8qSFfu//8p0f//l4HYwj//79ny/48k2Ip1///8+r8NYp3/fyAIh7BZX/3//56Din4BADQOO94="),
+                  'W': (17.36, 0, 17, "eNrFkDGrgWEYhm9J+UZlNLBZpAwWRuUHmAySTjaDUkajMlhMGPRlM9kNspxOyWA4G4OjTAYp9amDy/v6ETzLXVd3XXeP9JFrQkcKXOBLSsJvCuZSFhhLVej6jpx9ahmwl4aQ1wTiWnCDmNZ4jq2VgldGUHH+mUlR6OUg/YebgYbxbPlpc/K77OqQMKCPt2KqMnxzsEsKxkBNERuuBaE7VqSNieJr7JJXdQCP8Lse9AQ66Wne"),
+                  'X': (11.8, 0, 12, "eNpjYKA+cPn3/7UkA4Pz///3uRn6///fzsB28/8/JwYG9sv//2fX/f8/A6RK78f/b9//P+QFayn+DwRuEO1cn/7/3w81qgso/NcRzDT78//F//+PBIBM9qv//1nN//9/GZDd9v//TAbe+///RzEY//7/UpCBwebv//dy1PILAGiwP4g="),
+                  'Y': (11.08, -1, 12, "eNpjYKAB2Pf/fx6Q6v7/fyaDyb//T9kZhD7//yrJwLD8//8chub//5uBsoo//z8Rff//FR9Ix4T//y/+/58L1i384f///3dZIUZVANnhUGM5//9/zgiz4///BwyE2FQAAIWLMoo="),
+                  'Z': (9.83, 0, 10, "eNpjYKAK+A8FyKwYIJj7//8BsALJl/9fSIIYzAf+/3UGC7X8/18PZrj+/b+bCaroqRhY6MD//9NB+rGbTAEAAHnfOHA="),
+                  '0': (10.77, 0, 11, "eNqtj8ENgkAQRT8HCoAmTPRAT+DBk80QWpEWMAhN7MrdREncy3OGFuQfJi9/MnkZ6f8UbUihLYzyEc+YSzU8rhPUUg8nVXCTFj6ZspWnlHxY8XUMhtFx4WX49p2dHXSEXjrDcLlDY4p5U0ymUNnFFLtyhxf0A9CjRS0="),
+                  '1': (6.2, 0, 6, "eNpjYCAM9GJiYgIYGv7///8ASjIwkEcSBgBPGSQb"),
+                  '2': (9.42, 0, 9, "eNpjYCAPmO348OFEMAOD+c//IBDJsOP//zld//9fYHj//xMzw+v/3xikZSQYeH7/fwRW3/D//yQQ7fXn/0sxIO3z/f8XUyCd8ef/e3sgPeH//78tMTExDP+hAMEgCwAAzzw8dQ=="),
+                  '3': (9.98, 0, 10, "eNpjYKAEeB98/fVMMpCR8h8MyhgYbv//P7/h//9nDAytHR08DK//vwerDJ36//9EMOvF/39VTFDW/+eGYBaL69//xxkY9h3ZysDw8v83BoZL//9X5vz/f4eBIQJiciZQldPuF9/PxVPkYAYAgGE6kg=="),
+                  '4': (11.17, 0, 11, "eNpjYKA26P7//z+E5fgPxhR8/P8vlLnq/5YHEGbC/68KEKbSp/+lDBDmsf+fE2Je//8fE8PwHw6QmWDwAMZAYVICAIkZPWM="),
+                  '5': (10.72, 0, 11, "eNpjYKAYxEABDwPDfyhQQWM+gKn9///ZxAefD1ozwBX8NAQzd2fu+v9/GQODj48PN4PI//9XGRjKa6pYGKT+/7/IwHDh//81qfv//5/GwODxG6zttRzQCNM1L36/XKrEQAUAAMuoRwY="),
+                  '6': (10.52, 0, 11, "eNpjYKAciM988uvJFEEgi+vGfxA4y8LAUPj//9Hc8///BzEw7Pv/X45B0sNDiYHh5f93kTd/XvQFqv31/+dfoNq/BiDm/83pB///XwZS8JmNQfL///MgbUCmxP//58CGbUw78P//JAYGnttgK15KAY2QnP3k14tFclTwAgMAK+dIMA=="),
+                  '7': (8.83, 0, 9, "eNpjYCALxEABw38ogDF+gaWlfv5fDGb0/v9vCKIFP//fBxao/f/fB0Rzvvp/gxHEyP3/Px1Eszz4/5oTxIj9/78ZRDNe/v9TgoFcAADwKCv7"),
+                  '8': (10.69, 0, 11, "eNpjYKAcOGx69ev1JgcgK+DffxD4G8DAcOz//7Upa/7/P8bAcOH/f14Gvv//zzEwZPz/vyYZKJoIVNwNVtsNZIVBtP0LYWC4+f+vL6f/3/83GBi+/X/HyMD4/v83BoaT//+vTln1//9xBga772C136yB+nSWP//1bJk2FbzAAAC+nkye"),
+                  '9': (10.14, 0, 10, "eNpjYKAEaK9+9fPBZGEGBr2v/0HgPAvD5v//N6Qf/v8/muH9/89sDFL//y9l+Pr/EyuD+P//ZxhO/v+/Pm3f//+3GUJA6v/9/3+NgSH68s+7af//H2MwCgkRZjD+/38uQ+X//4ezT/3/H8Eg+ghs8hkWBgapuU9/PpomTJGLAUUjSKo="),
+                  '+': (10.36, 0, 10, "eNpjYKA++P//ASorJibm///XMTEgAQhAZmHTgcKiJgAAjTgi/A=="),
+                  '-': (9.56, 0, 10, "eNpjYKAriIEAIOs/BKCw6AAASj8Qdw=="),
+                  '%': (14.36, 0, 14, "eNpjYKA5kF337u0KMQaGNf9XAXn7/796+389g+P/v1pA3uffXOL/HzNf/r8EpHLf/5ef/q/L+/9HFaLv/bsVWu//z0MYNev/L0U4x+jv/xk6J76e0AFxGI/+/yF76v++/ydBvNj//ycxfPvG9OsrkMPz7P83SYbTf/3+nwLyOv//72Vg0D/57ZQ+LTwLAGpNRMs="),
+                  '#': (14.92, 0, 15, "eNpjYKApWPz/NyeD9f//ORDujf/nGRgK/v83B7ILCor+/T9bUHDs//+KAgaG/8gAg8vAsP3/eyYGv///o8AGMX34v5WBof3/fwUGQlpjYk79/x0b0/r//+yYGLgj8iCOYGDg//d/FgPD0v+/2GkaEACc02RC"),
+                  ':': (4.69, 0, 5, "eNpjYCAFLPnWwsDw5P9hBgbZYCEMWekgQQaGx/8PMjAs/95OwCQAL/MKjQ=="),
+                  '.': (4.66, 0, 5, "eNpjYKAekA4SZGB4/P8gA8Py7+0E1AIAwOUFRw=="),
+                  ',': (4.73, 0, 5, "eNpjYKAe2Pr/PiPD8//NDBL//6sxeP0/wcBQ/T8Lu1oAftYLLw=="),
+                  '(': (7.88, 0, 8, "eNp1zrEJg2AYhGENapsdUqUMCNYW0SXcII0hAziAWziFCiKprCwthfQBK8FOX/+z95rnio+Ps6zTuCVrbCzgY3hCY7B7CIw+tLrK4C2/cJcjeHJmOr4s/A9/bI7s4CZzeMkQKumMbA+VBGp5aSBVuQ6s0dnIHSvhNYo="),
+                  ')': (7.88, 0, 8, "eNpjYMAO3P/9nw1m1P7/3wiiGc/+/6MBYvj+/78WLHPr/19REN3//38sWMv///NBtNr//7tBNN///5dANNf//1dBtPL///tAtNP//8tAdOf//5kg+ur//wpAyuP//wMge878/28NsXcOxB27WRlwAwDLTjTn"),
+                  '/': (7.47, 0, 8, "eNp9zk0KglAAReGHP6WupkFgEEGCOwoSQkhw0nqCAgkSHLSdQLHUyendBeSdfJzZNeb/LrCSL96OJZq4KlM4yBLWsqF1LcHAXbmHTJ5hI5/0vmXx4aHcQi5PsJMV36XF66iVMRTyCIm8MYYzF80Pb9Iwww=="),
+                  '=': (11.48, 0, 11, "eNpjYKA9+A8DKMwYGCBbLTUBAIABKlU="),
+                  "'": (3.64, 0, 4, "eNpjYMAC/v+XQcEUAAA/qghp"),
+              }),
+              'lcd': (27, 20, {
+                  ' ': (3.92, 0, 1, "eNpjYMAJAAAbAAE="),
+                  'A': (13.64, 0, 14, "eNq1zLsJwmAUhuGvtLR1AEFUQghO4QoWrmElEoJo5wipA1a2ti4QxDsOIVaCvp7/z2WDvN0D5ztSMw2AvFZsolfp7DQvEcAXjqUSSF/QL3SFcQYLjxDerQmcvJawVfsDQ6c7TKU9xIaIqotpVYtAesBuYz0h0Qh+HTefwU1rOPjXXTsN1Xh/379etQ=="),
+                  'B': (12.19, 0, 12, "eNpjYKAS+A8GH3dawdn///+yB7OfP3gDJA+D2RYMDJ3//3+HsZ3+/38NZfPM/f9/BULvXVk4+1sCA9Scp//+/6+H6bX///8nP5RtCqQMIGqe/P3//48Q3Jz//TBz3p+MY2SgBQAADgtw1Q=="),
+                  'C': (14.09, 0, 14, "eNpjYKANsF95/+frbUFgNsuU/xCwnhPI6wMyfj//CySXMzAY//v/f4kQg/gGINeGYer//zeZgUo41+7YkcFw7f//AoSBn/7/90TheSB41///z0fwpv//fx1hignQhoWCEBvsGBj6wbb/AZIrgUpYp0JdtpkL4upVD36+2RHCQA8AAMYBVuE="),
+                  'D': (13.45, 0, 13, "eNpjYKAq+A8CH69O0YdzgOBvExOY8/zBBxC3EcyxYGAwOASU04FyGDhv/v8/EcZhyP///wqc4wQ0E85x+P//A5yT8///ZRiH/dr//xOgHN29MKOfP3gPsrQB0zn//3+6OkWPgaYAAAl/a+Y="),
+                  'E': (10.02, 0, 10, "eNpjYKAA/IcCNNbzB0AAZlnA1WFjgUADGguktwCnDoTJGPZSBQAAZhpUmA=="),
+                  'F': (10.12, 0, 10, "eNpjYKAA/IeCBlTW8wdAUABiWcDVYWOBADoLpBe3DjwsqgAAQlRG4w=="),
+                  'G': (14.09, 0, 14, "eNpjYKANMF94+/vH46XcIDZz138IeKAD5LUBGX+f/wCSj/kZDP7+/79CjIGzAcitYZj8//9NFpAO75AQG4ar///nIQz89P+/OwMD1CAQzxvBu/b/fzEDwwMg+AfkTf3//x4bSIvt//8fGQyBQhvkGRhcnv//38/A0AHS8OIzkLjLB3RZN9SIS3JwV78+kM7CQAcAAKcAa4g="),
+                  'H': (13.53, 0, 14, "eNpjYKAB+P//vwWCphoPBrDxnj8AAmraR3MAAEcDZ4I="),
+                  'I': (5.45, 0, 5, "eNpjYMAL/v//b0E5QRgAAFhyLOc="),
+                  'J': (10.69, 0, 11, "eNpjYKAOsPj//z/tmNv37DFgsPn//w8Dw73//2dwdP///5SBYcJ/CFjAwCB8B8x6rQDUIjzxwa9XyxQZqAsAWwk8qg=="),
+                  'K': (12.89, 0, 13, "eNpjYKAq+P//vwUDA8vJ//9v8kA5zf///zCEylj9+f8/D6qM997//xthehb8//9YGMrp+f//jx3MtH///zfDjQbq3gTntPyHmAUxYAbQFgMYh+sm0H5umHNMfv3/Px/utmogFQXjMB3+//+TMgPtAACnBWAH"),
+                  'L': (8.83, 0, 9, "eNpjYCAL/P//34L2jBUTJkzwADFAoAHBoAwAAKq9N9c="),
+                  'M': (16.98, 0, 17, "eNpjYKAL+P///2ceMIvjA5ANFvifDBaI+g8XOAoW2IMQ+K8B5Mv/QxLoAgrU/4cLfP//nIWB8d7/HzCBtf//+zE4/f+/HiYQ8vf/BobF//+FwQQs9v//rfb1/0ELuEDK//8X//9PRwgI/ASSv4QQAgwg4zYxIAmEAMlwZAGOj/8/c0IFBgYAAHSnlJI="),
+                  'N': (13.91, 0, 14, "eNpjYKAB+P//fyeItgAywLw/Rsi8/+dYkHn/y1B435QRvHv//+9F8II//v+fDOdZpP///y4AzmM8+P//LTiPQe072DAoj6EShcdyHpnHYPwHmcfQBebRHAAAq2t3aA=="),
+                  'O': (14.55, 0, 15, "eNpjYKAl0Jtz6/ujTZ5QXuXf/2CwkhvEKwWy/jz7ASQ3AHlqv/7/Xy7KwFUH5EczMPT8/3+TBaRq5f//RxkYLv//nw82whIozc3w8f9/iJmCQK4miOsB52qAFBeAuVZgxUCjboGNWv3//2GIRctEGTgbgJIRKM5YC1LEWAN15CpuiKON5t35/nizDwM9AQBXyGQy"),
+                  'P': (11.55, 0, 12, "eNpjYKAS+A8C32528MPYQHBLAMx+/uAzkOwHsy0YmGf8//8AymZw+v//B0x86v//D6HqPwHJSQhzbgpC2d9vtvMxwPTC7SWJTQMAAHGmVt4="),
+                  'Q': (14.58, 0, 15, "eNpjYKAl0Jtz6/ujTZ5QXuXf/2CwnAvEKwWy/jz7ASTXAHlqv4DiogxcdUB+BANDz///N1lAqlb+/3+IgeHy///5YCMsgdJcDB///4eYKQjkaoC4HnCuNkhxAZhrBeQKgIy6BTZq9f//pyEWLRNl4GwASqaiOOMQE5DLWAN15CM+iKON5t358erP//8JSN4q////lyOCy7jx//936lQMNgAL7m5q"),
+                  'R': (12.06, 0, 12, "eNpjYKAS+A8CP2518sPYQHBLAMx+/uA9kOwHsy0YGCf9/38fymZwAuqBiU/4//8ukvpOhDkXBeDsHl6I+RYn//+fCLXXwvX//19qUDbDgf//N8HY1kDSCWbXtv//LzAx0AAAAPjqaBI="),
+                  'S': (11.38, 0, 11, "eNpjYKAcKC94+vv1OmMgS+/jfxD45cnAsANIv/r3//8DRoYv//9nMXgC+aoMQPkoBkYLCwtuhi3//39plQcboPYCKPl3kxGILd73Fsj5HQaWYAu+8///a3aGqJgYMQZpoLg2w5P//9sZrIBMZYbpQPL1n///7zAyiNyGWOwK1MTfcevHm42mDNQFAK6IUjA="),
+                  'T': (10.94, 0, 11, "eNpjYKAY/IcDZOaDBw+eA2kgBVJjARKCAPoyqQYATEdAWA=="),
+                  'U': (13.05, 0, 13, "eNq1jrEJgDAUBd8k4gRamiKuIjqC+1gIts4jWIhYCU5gCnN+nMFccxy84km/AjiTMyeNAN7Cwy3t0Fp0sEkTLJnyFQapeiBeEUJhg97KCM13tZ7PcIylkvICqaZczQ=="),
+                  'V': (13.5, 0, 14, "eNq9zrEKgWEUxvHn3URJWWxugFKS+m7BYjMYDGK1W6WUsptcwFcMBoMbsBqVkiJlFqL8ve/39t2BnOWc36nTeaTfVwjzaCgAxQbcEk592Cl1h5rTBobSAqYWuQ+UpCacjdSBvV2mn1CRljByB7YPlHxA2akFW9XhED3KvCA/g7EPsILeFapebbjA0Xhl3zYUkzjr2imI1bU4Gf2lvpQrVas="),
+                  'W': (19.47, 0, 20, "eNrNjzFLQmEUhl8LJRBaxKGlzSEXoUGkpaVVqqHVTRIcDKdAf0HtLXdyCeFGIITW4qLiHxCCCy1hkxHV0KXh3qfzdX9EneU53/PBOeeV/qaa8GbIA56xC0uV7LEtHRkW5ny41to7VKULc9GmFEBDGkFXmprjQNkIilIHfGVCIvdXgVVK2ofA9TbpTqdwa1M3vomzbTh5ZqUrOHPXzKFyA1t9KMxg17lLW/XCk1pQ++Rj3blDuIeeyvAAw98kuZgY6kqHjudJvEd32440cdxLnGftayrJ8pVJXM36gfHYONY/qx/xsJbB"),
+                  'X': (13.23, 0, 13, "eNpjYKAmcPz//38ekLYF0gEMi/7//yjFwHD8///dDAyib///X8UQ/P//by2gghSgAp+b//9PAOliPPL///f//18JgM3Q/gWU+58KNbELyD7LBOWsAnIOQNkOIFX/48Fs5kv//3/5//+1EIiTA7TV8PP//3OAbOF3//9XMxT+///PhoFhxv//z7gYmM/9/3+FVf8vxApTIF3BQDsAAH+TWog="),
+                  'Y': (12.41, 0, 13, "eNpjYKAmcP7//78/kBb5/v9/FcOJ///3ATlV//9/4GfwBUrpMbA8+f+/hYGB8eL//3MZwv///yoCVACkv4sc+/+/D2QE083//9f+//9TGmxg4n8QmAExnfUhkP1HCWpXDpCzGGYxB5DjAHcGkGNBKoc2AADbp0gf"),
+                  'Z': (11.03, 0, 11, "eNpjYKAY/IcBFOYDEPj8//93iCKBZ///l0GYc/7/P8MMZjn++/9bH8zivP3/fwtEuuv//2vsYJbR7/9/rcAslnP//0+ESFf8/3+fG8L8/v//R7A1uNxATQAADhFPlQ=="),
+                  '0': (12.06, 0, 12, "eNpjYKAaCDn08dvFYhYQs/I/GKxhZGBQ/v3//7f3QE4QA0PL//8X+ZiX/f+/k4HhyP//ZQwMTv///2BmePX/vw8DgyhQkSLDr///bRkY2IBsQxDbmoGBBcg2AKlxZ2AQBKsB6s1lYLAA6239//+qIMtasJkqQLt+fAIqCQG6oQbihvWMIAeFH/n07XIpCwNNAAAqIFt6"),
+                  '1': (6.95, 0, 7, "eNpjYCAa/AcBCxj14AGYAgtTjyINAAAxSjKj"),
+                  '2': (10.56, 0, 11, "eNpjYKAccDXd+PFhrzuIde4/CPyLZmBoANLv/v7//4KJ4dr//zMZPIB8TYZLd+5YMXABmXoQrXb////kBrOYD///vxIi2Pf//0cFEIOxByjtDGJxrvr//0cQiCV79v//NzZgdS+B5nx4AASGDP9hwAKZSU0AAOCEUaI="),
+                  '3': (11.19, 0, 11, "eNpjYCATcJcduHV6iiqQJXTlPwh8s2dgmPwfAm4xMjz6//+0YDyQrcIwZcYMTwZOIFMDojXu//9nrCBGwdv//394gcUa/v//E8QAY/7/Gwlh8zX+//+anaG1o0OJgRsorsnw7P//WgYTIFONYf7////Offz//ykzg+xTsL3/woF6xCbe/fl+pxMDdQEAo/FTLw=="),
+                  '4': (12.53, 0, 13, "eNpjYKA+WP3//38LKNv9P4LDcQeJ0/T/L5yj9uP/Yjhn9/+fCjBO1P//ExigHP7n/z+KwDhT/v+vYYBxQAZBAVgMwXkABkDm8wcwxyG5DY1DCwAAfd1YCQ=="),
+                  '5': (12.03, 0, 12, "eNpjYKAW+A8DOhjs5w9AQA3MtkBSH73w+vEGXgj7N0j5WS4kvVVg9glpib3//19gYNDR0RFmYPD8//8rA4Obh4cEmP2FgeHp///r2Vg3AjUzMEwBavj8BUgUMzAIXIIYc4gNaAFn1flPP67WcDDQAgAA42dh/w=="),
+                  '6': (11.78, 0, 12, "eNpjYKAIWCy+eGW1I5gZ//c/EPwrADIlvv4Hg98KDAxl//8/1JK48v9/KQPDzv//ixgYZExMZBkYHvz/71V29spUcaB6oPLzIPX3BBkY/v6Hgm4Ghm///78yFtn3//9NBoYn///3MzD4/P//g4FhP1jW9f//jwwMTf//PxBnWvH//2kGBjWg5l8fgHpBjmiFGLOfBeS46MMfvl0pZ2WgCQAA+iJk9g=="),
+                  '7': (9.89, 0, 10, "eNqtyrEKQFAAheEbpWwew6A8icVi9BAWb2A0yqtY7ugpFJMsBmX+5dyUnX/66hxjPsTTS/PdCoe71NAJ/gKplMPoRgulkMAeSj20QnRCLFVgBW+CQspgC6QBGvNbF7bFPMY="),
+                  '8': (11.98, 0, 12, "eNq1jTEKwkAURKdwjSBBhCQXMpcJwTInSCV4BqMEQWKvddoErYLaiRcwkBW0G7+73kCcYv4rhveBXzKId02zjx3B4EyTkw+s+U0OtOQ28Dbk3XAIhIZzsvC9glwC49LOy5GIUsup4FSu1lIRcCEXSq3kAfAiJ8bzBG5kpnoZeQXmn30nNQPc2nqqoYic5KAfx6SPv+QNanhqTg=="),
+                  '9': (11.38, 0, 11, "eNpjYCAXhG+6enG5C5DBuPw/GJQzMKRAWP//KDMc+///mIzMkf//Gxk+/v/vy8Dg+///AYZv//97MzB4/v//lOE6UIGcxP7//78xtP6H6WPgvQaiX/7+/4GBgb/l1I2l6n//P2KQNjCQYmBQ/P9/F0Pj//+XBJgm///fxmACVPkDaPg/dQaGXogBHSCXRR35+PFMMiMDVQEAgL9j2Q=="),
+                  '+': (11.62, 0, 12, "eNpjYKA9+P//vwXR7P8wgMZ+8OABkPH8wQPizaQXAADB1jCm"),
+                  '-': (10.73, 0, 11, "eNpjYBgE4AEUAJn/oQCVOQgAAFxsFvE="),
+                  '%': (16.09, 0, 16, "eNpjYKAxYG198nouH5Cx7f//RCBV/f//v/+LGBgs//+/xQzk3/4fZ/H/DxvD3v//o0Dqv//XZfv/X87+//8rTCD+rf+pzkD5w///B4PNq/wPBAvc//8/xwjms9TffTKd9+T//95Ilvr9/38cict4/v9/F9k1717M4AXzQ///P8Bw7P/f///ngLhMV///txH6/189+P8rED/m//+dDML//0s4/38JsuH2//9mDED1776C1Sf9/78RSMmuffdyJi8DnQEAEVhiTg=="),
+                  '#': (16.72, 0, 17, "eNrFjy0KQlEQRr8nWFyEIK8KoskdWK3WB1aLwSJ6tyEYDEaT4BrM7mBMCmLwPxiOF+YVwWARTxnmwMw3I/2KwiiEktQJoeGiDrtYttB00YOFVIZ7MXZmdoaT2R6eZhLvfBBSCzZScoWK7+zDXErhkriYwUBqw1oe8oCD2RFu34YMYSpV41z+2hK6UgarXMSTa9IExvofLzMUi/Y="),
+                  ':': (5.25, 0, 5, "eNpjYCAFNH/ZyMLw+f9/bYbWr1tYsCpJ/zCDgeHV//9KDK///1dmyPw4mxiDATELEXU="),
+                  '.': (5.22, 0, 5, "eNpjYKAySP8wg4Hh1f//Sgyv//9XZsj8OJsYXQDFPQn7"),
+                  ',': (5.31, 0, 5, "eNpjYKAy6P7/P55hx/+f/AzP/m9kEP7/P5LB4f83Hobc/6vx6AIAcQwPAA=="),
+                  '(': (8.83, 0, 9, "eNp1zaEKwnAUxeG/WGT4BqZVcXlV8A0WZFGsgiAiprWBb2DzBRZ9E92QJa0aFkyKir/tnqynnI8Dl+vcz0y+FNbhm2fQdPsEKxumUHmGA6TWfcA3LOGs2wx2whHmQgWx8IKR8IGhcIexUMJM2MNWSKAUwuZFz9C6QKJpDbeOoXuFhaYIHgNpA7n7nxqrHEit"),
+                  ')': (8.83, 0, 9, "eNp9zj0OAWEUheEvEyIKUwhWMBEtYi8ThZ9GrEFlB5agQKOatWjolNOIyJQKr3tuvk7iNvfJSU5yQvi5C2wd/Qpy1wxeHSG5wc6jJVQtof6EqUcHODlWcHdM4NMUukAmNAxDrxnGQtswEEaGVFhA6fU9FPq1B6zjjndPM65wVDC3IItTN3H8OQl/7wvXxElc"),
+                  '/': (8.38, 0, 9, "eNqFySEIwmAYhOGfIQhLNlmzLRpspkW7ZdiMg7UljfaV2ayCbWnVbHJtdbBkMgkDYeAr32XBK/dw59yvjHqYGhbQaknhLFwgETqYWwfw8gxruOrJ4SDcYGU9fvOZGJbQ6MngJJSwFR4QWs/gqWEDlXCEnVBDZO0PDL4hgruePRRCBbH7ky84mkL/"),
+                  '=': (12.88, 0, 13, "eNpjYBgI8B8O0DkP4IC2BtAJAAAhKjlZ"),
+                  "'": (4.09, 0, 4, "eNpjYMAC/v/XQMFUAgCzZgiZ"),
+              }),
+              'num': (31, 23, {
+                  ' ': (4.45, 0, 1, "eNpjYMALAAAfAAE="),
+                  'A': (15.48, 0, 16, "eNpjYBgEoOn///9fuRH820D+/2g41xzE/b8Nzp8E5v8Wg3KZX/7/P/v3//85UL4HUNJgx///x6H8xf//32CIBwoqg7lcn///b2Dg+/H/fy2YHwmU0WRgWAdSBQJb/v//e+bMmSdAYWMgV+TXfzjoA/KzENz/z5gYGI7+/38VrA9kgwuDwr///zvBfDEgaz5DNVDUFuKOk///f+QY6KAGAK3scQ4="),
+                  'B': (13.84, 0, 14, "eNpjYKAz+A8BX86UsCF4QHCIFZn3PxnM26Kioj8VSM8F81YANfAB6X643CQgbYOk70cOkpn/2jhQbNjDBDOFuwpIR8LN5AXS02Bm6k4E0jNR3BKBzNvJBOd9PVvEykB3AAAOfIun"),
+                  'C': (16.0, 0, 16, "eNpjYBh4wJdx4MmvV3vS2SFcu6f/IeC2Hohr+/s/DLxXY2DgfQJkrHbSiboOpA8xMKQDqWlgU+4CWSYM+/7//8oHNodbRESEneHx///7kS37+f//GmQ+uvwBuH5eCQkJToZMmPn894EsIwa+p2D7tSNB9h8EORfVfUAHo7of6LLMg09/vdmTwT4IwhoAaktqVA=="),
+                  'D': (15.27, 0, 15, "eNpjYBgg8B8Efj/cnymA4ILAC2cU7v+/zhDuFhVNvx0geQEwdwVI1UwgIwvB5f/6//8BBJfh4P//j5C4a/7//4HE3Y8iy/sZRe9kuMlAe302I+xFcxUEPEe4+fejfRn8DAMIAHUNgJY="),
+                  'E': (11.36, 0, 11, "eNpjYKAR+A8DeJhbVEAAzFyB0AYWFUKobcDDRNKGboIKEW6gEQAARqBnPw=="),
+                  'F': (11.48, 0, 11, "eNpjYKAR+A8DDbiZW1RAQAjEXIHQtgLNBHxMsAkY2ohm0ggAAMF0Vok="),
+                  'G': (16.0, 0, 16, "eNpjYBh4wBG19e6Pz1dmmEG4+jf/Q8ECThD323842ARUfAdI7/LVsur4AWSEMsQDyfmMIH0OFRUVvgy7////KoBk+MP///cBKZgJDEBda5D5j/7/P4TM3/v//3cRBgYVIJj5//8/hkSg4ApmkEka7///38nAeRcocCxSx6zk9f//f8wZGAy+ItxXAlKndx3K+5QKcQJ7xOa739+crpUcBGENAKx+hVs="),
+                  'H': (15.34, 0, 15, "eNpjYBgg8P///xVIDAq5W1RAAM6FA2K4VHTGClSvDQQAAOppfg0="),
+                  'I': (6.19, 0, 6, "eNpjYCAR/P//fwVtSBIBAAEANqw="),
+                  'J': (12.14, 0, 12, "eNpjYKALWPH//3/as3l4eNhh7G///+9kYNj0//8PBobz////DHT7/P//dQaG4v9Q0MLAwLoTwjzPCzSCOefUlx/Xm7lpHxgA1V9JJQ=="),
+                  'K': (14.64, 0, 15, "eNpjYBgg8P///xVAiuU4kJEO5/YA6QVwWZ9///+f54RxZd/8//9eCaaX5ej///984EZ1AYlmuMkPgRp3MsG5IOCFsPfu3///H4sgnNEIJHYzwblM+4BkC8KRki+BNnkj3OwK1P5OEeGFZiB9lgPOZT4AZMwZqGBlAACv/3TR"),
+                  'L': (10.02, 0, 10, "eNpjYKAy+P///4oBYr07AwRpIBYYNCCxqAwAkYJELg=="),
+                  'M': (19.28, 0, 19, "eNpjYBik4D8Q1ELZF4HsFRCh+4xgEZP/CKH/bmCh6chCq0AinB+QhX6KAIVi/yML/S8CCh1AErrw//9VBgaVf/8RNq448/+/FUPb//+lCKH8///nMT/9/1caIST2+/+XqP//9zIghBi2/v8PdEEislAkyK7vfMhCnJ+A1EoGZCGG+UDKF1XI6f//N6wwziAFAHK/sfc="),
+                  'N': (15.8, 0, 16, "eNpjYBhg8P///2d8IMYKIAvC/z8Jjf/HCJX//yQTKv9/BjL/9///78SQ+Otv/f+/EIm/whVI2CHxGZb//391LRJf8uP//z+R+Ay5EGvgfKYzqHwGk7+ofIYpaHz+5xD+AAMA5xaNww=="),
+                  'O': (16.5, 0, 17, "eNpjYBg8gDVs6/3vD3dEsUH56pf+Q8BVbQj/438Y+AISYb8CZK1103LbAKSvA3WlAenJYKUzgawoBoY9QJW8YAH+r///72BgePv//z6o6Qf+/3/AwPDn//81UIE1////AKvYDxU4CFax9///r3xgvsC3//93MjCkA82eBrclGuiOa0B6nZsm2B032YESmp8QLtUBK9W6CuXf0IOazh61/eGPR7viOAZRDDAAABOyeks="),
+                  'P': (13.11, 0, 13, "eNpjYKAT+A8C/17tj4VzQGAFIxLnfwqYs0VFM+fv///HwZwVQNV7////COfs+///E0xZ9j+YMhQDIGAl3Oi3hxMYGeAGwJ1DModOAADduGk1"),
+                  'Q': (16.55, 0, 17, "eNpjYBg8gDVs6/3vD3dEsUH56pf+Q8BVbQj/438Y+KwF5LNfAbLWumm5bQCpAepKA9KTwUpnAlkRDAx7/v//wgsW4P/6//92Boa3///vg5p+4P//+wwMf/7/XwMVWPP//w+wiv1QgYP//z9hYNj7//9XPjBf4Nv//zsZGNKBZk+D25IIdMc1IL3OTRPsjuvsQAnNT3CXfjQFK9W6ChMIhZrOHrXj4c8XP///v8yDHAjZQCUbGJFFtgFFWpEFJBoaGuqFaBIFAEKoh9c="),
+                  'R': (13.69, 0, 14, "eNpjYKAz+A8G325NUkLwgOCTKzLv/2sBMG+LiorlTiCdBuatACqRBtJT4TwhID0TxhOZA6SLkE35LobE+xeDZMNJK6jtW3z+/v9/gRXKW8EwEUjWwnnc9/7//6kN4zG4gHQyw20H2VdC7/BjAADkmoEv"),
+                  'S': (12.92, 0, 13, "eNpjYKAXYC84/vHXkxUWILbwhf9g8LcAyJn1Hwr+6jMwvPr//72vwRwgr42B4dv//9sZGDgmTJgQxcBw8v//n5nsUMNcfwNVvJ/nxAjmOVwE67/hCpE0674D5P3xgNkcATTnLAPD+h072oG8rf//f2NguARUkKsT9eX//3sMDNkwF/xvYGBgnAdl72IDafZe9/TXmwPJTHQLJwYAzcZmhA=="),
+                  'T': (12.41, 0, 12, "eNpjYKAx+I8AONkqQACktwApmJ4VSPoHhE1DAAC69E2k"),
+                  'U': (14.81, 0, 15, "eNpjYBgg8P///xVIjAHhLmdgePf//w4QTxDIncLAcO7//ze8QG4YkFvEwFADpA646qe9+f//twwDg8iT/zDQA9Jk/AjKm8MMNpK//OTbH/eXODIMIAAAlBZxng=="),
+                  'V': (15.33, 0, 16, "eNpjYBhYsOT///86EOal///fs3sB+fVgrgqQNZeB5c3//5fA/HIg34WBYQaQUgXxT/3//5yZgcEOyC8HcuWA9EQgzfj4//9TQLoAyLcAqesBMmQZGA7//38PbI4RkJ/PIPH3//9WiL03//8/xJCJcEfD//9/xffArGVgUANKVf3+/78S5uaz//9/A4opwvgl/0HgGNxPMv9A/FyEJw8CuX/EGQYDAACZuWfm"),
+                  'W': (22.09, 0, 22, "eNrVkD8vw1EYhQ+toWliLyYLaRqTP7FIfAYTOpVE0qWVICYfgcWCqRKDSAyNRILFIrFho4RJIiIhrQGJx7n350v0Du95zsm9b973Su11poFVa+bLUDCUrCs5l32bSSsLhk3riG6hYbMW0l3DBbyntAW/3dJZSB+kzhbUpRm7CaVbISWnvGtV6rFUNOZ3jzClou2QG91BTUtwVIN1bcBrh9NtuFEdlufhUudwECaehZ/MG4wOwHf2A8oh7XUnj95M6wV8n8G4XgOu4Fg6hGt4TpbeiUN57cUIe0lajGZcGo4wl6R9gT+7pFQzUP//v92bTwOcGJ7UhucPmqa3jw=="),
+                  'X': (15.02, 0, 15, "eNpjYBgYYPj7//83YkCG+Kf//9+JMbT+//9/JZA7F0inMjCwXwPSAQxGf///P8oIFLYAMp4JHv7//7cuWHsfUPoyEHdCTOO68x8EHnBBTXf4B+L6wG0DmXYWzosHSf5zgvKEXoH13uWGcGcD2SeAeAKYZwU0aBP/0////1oBeSxAK3+pMvgBpa9zMDCUA+keoPByIN3BIP/1//9X/ECu6Ov///8YD1C4MgAAeI5uYQ=="),
+                  'Y': (14.09, -1, 15, "eNpjYBgYwHzj////RiBWM5BRxxAJJFcAeVxv/v9/x8fAdOX//z+KDAw5QOFqoHAokJ7CwHz3//83vEAu48X//7+KgATLwaYFAFn1J///f8UNMf3s///fgEIlUMt8/oPACy6Y5SdB3AK4WzyAvGccCLdBnUINLv0BAHl9V78="),
+                  'Z': (12.52, 0, 13, "eNpjYKAT+A8HeDkqIBAFZM+C6uO49v//fV4op/f//3/2ULbN3///+6Fs7jv//1/nhHKm/P//xwzKdvr3/38zlM378P//86xQzhygSYFgy4h3G50AAIAJX2c="),
+                  '0': (13.69, 0, 14, "eNq9zzEOgkAQBdB/A6lJ3OgtKCj0cHAB8RJiLRZ0mgixJAs9dmrnFmrBd2eXxgvwm8lLdvNngAkSJM3LNMnMQfV06eeiM8ecLNZ2llFU2rECtuQQAuFAZsCV7ORDR9bAkyxER/IBfMmdKCc/TrloT77dy4OoIO9ATWpRS1ZAZhuWwMI2bHx7FccX3/6/GdRt3Fr5i1JtjE4DTJ8fxyx3gQ=="),
+                  '1': (7.89, 0, 8, "eNpjYCATqICAOAPDfxBYgUmDWTSlKQIAEnA9cQ=="),
+                  '2': (11.98, 0, 12, "eNpjYKAJcFjz7Nerre4gZvW//2BQysDgBGX+/6vJsAFIVRnMB5INDE/+/7/AwCAMZC9kqKipCWFgEAOyp0HNSgKykyFMwUf//38SADNZtwOFC8FMtvVA5lJGsIIDQOZOVhBT7QaQuZoDxHR9B2KqqqioiDP8/Q8DKxj+42DTGAAAX89qCQ=="),
+                  '3': (12.7, 0, 13, "eNpjYKAhYMk68v7X801+IDbP0f8QMB3I6fgPA54MDPeAVIVuF5CcwsAwY86cfgYGXggHBBjFmoEcP4h5YC19DAhOCQMS538XlKfmtBfIs2Fg0DcwUGBgkIZIff7//ygDgyCQM5+B4QSQKtCfAyQbGRgyYa75q8nAwLwSwv5XDDYrfOeb3y82ODLQDwAAvWNoMQ=="),
+                  '4': (14.22, 0, 14, "eNpjYBgIwHzk////K2C8uv9IPIvfSDzeu///IniL/v+fDOdF/v//hA/Gk//w/38gA5THfOj//w0MMF7t//+fZeE8sOFQABbEyVOBACB7iwrc3ciuRufRCwAAXKto9Q=="),
+                  '5': (13.66, 0, 14, "eNpjYKA9UIEDJiDvPxwIEOatYOCUZoaYAuRtXfjz/895QgzIKs+xoejLhfJSuCP//f9/GMhLSUmJBlLH/v9/h3DShv//fwGpfSdOrAZSN/7/fwykzgL1tei3gK1lYEiCGfnPGqRjKpRXDTHAfe3TX2+3ezDQHwAAFw52gg=="),
+                  '6': (13.38, 0, 13, "eNpjYKAl0F7y5OfTZTpgtuvP/yDwzRnI5nrxHwKesTEwJADpBXpTgWQAA8OK//+/8zBwr16zJpiB4fL//6cYmKT4wfrf//+/Ierp/3+HdYGcX///3/8HMuCdHAPD7/8wMAOs7H8nrwtQwT2wAX/ZGRh2/P//k4Fh+f////gYGPb///8WYuligzSgGfuBznkJMyACaLbXLwh7Ntha3UWPfr7ZF85APwAA5TV4TQ=="),
+                  '7': (11.23, 0, 11, "eNpjYKAmUIEDhv9wgJX5HarjxP//8yAsC6CoMYS58v//4xCWzO///2MgzM7//1+xgVlcb///b4UIZv7//0cOzGK8/v//OoigJ9AkZwhz5///1yEszX///+dAmDP+///Mx0BDAAACbUkj"),
+                  '8': (13.61, 0, 14, "eNpjYKAR4JIVYoQyWQou/////80cKRCHefN/CHitAuSF/YeBdUDeDCBdzmXy7v//90DeNCCPm4Fhy///74A8LyCvhMsMKLccZEzbP4i2u2BDjR5AeDO4gBz9zzAzdzIxMGwC0h2GDoeAVDADA1D7EaASGSBvCgPDh///jwJ5siCdDAyHgVSXoT1IZRYDQxDcZS95gGqq/0I5JmAvGc+99/3DmXoBBvoDAENagd8="),
+                  '9': (12.92, 0, 13, "eNpjYKAlCNjx8ueTFaZg9rT/YPA3FMiO+A8FHwQYGA4A6VL9UiCZxcDw9v//w0AFR/7/38DA8P3//51Azo7//28yMNz8//+3P5fXr///PzIwdMMM+P+HgUH4MZj18f//b0DV0qt//f+1pPD//5dga9lkuBgq//+/wsAQvWfPbqB1G/7/X8bAEAnUsNIw59///5kMDNyvoYZ94gXqcPkKcWggWL/G/Ec/Hm2wYKAfAAAZjXck"),
+                  '+': (13.19, 0, 13, "eNpjYBgMYMX///9J4vxHAHwcFRWVLUAGkFIhxZ6BBQC1yD8Q"),
+                  '-': (12.19, 0, 12, "eNpjYBjEQAUGgOz/MICHPUQAALLzHCo="),
+                  '%': (18.27, 0, 18, "eNrNkTEKwkAQRWcLrfQA2gk2EgttxDYHsPAShmyCdxB7QVKIIrY2lnoAwSOYDd5AS8ENKMHvbCIhR8gvdpfPY+bBEpUsYnLVyhX8CgDYfEuYuETtD3A0jMKyE0ARHYDEMk2MHvWhacjkhjIm6K6YuQCvRtr46RxvzMfsv0uGOvKrN+BeKzqYjU6xqD+AqOKEOnRE1swZGeVmnKYGzrx1be2MGWcLfAe5GcdKgL0xkzTNmBPwbqVmTzbjwuZ5C2PmqVh5omyf8wNrxno4"),
+                  '#': (18.98, 0, 19, "eNpjYBg0wKyhoYGfgUEaSGlChab9//+JiYEh/v///1pQodP//+9DyDCoqKio//z/fzaQvvD//2kVFQaG/+iAWCEgeP7//2IgteH//9tQ++SAUjkQmSUMEAszgUIhKio2QKqFQgtdgLQHAwPfn///a6AWNv3//4eXgcELKGMPFToI9BmQ6vz//ycnwyAGALhgq3Y="),
+                  ':': (5.97, 0, 6, "eNpjYKAYRL09L8fA8OL//34Ghpf//09kYIh9d1GBeupxAACEnxa7"),
+                  '.': (5.92, 0, 6, "eNpjYKA7iHp7Xo6B4cX///0MDC///5/IwBD77qICycYAALHeC14="),
+                  ',': (6.03, 0, 6, "eNpjYBggEP7//wdOhu7//6cyMOz//9+QgfHD/7MMDOr//2cyMET9/8ZPyAAAU/cRBA=="),
+                  '(': (10.02, 0, 10, "eNqNzj8OAVEQx/G3scUWOr2oaUWl1Cu3UjiAAyi2E9G5iNBISNSqbQgrIdE4AJEQsYqveTMHYKpPfvPnPed+VnENB49gDs+aVw/oepRusNGpRKJYpy5wLng1JBpqsy9qqmaQR6odHO2BK6xMOUxNH5iY7rA0nWBvWsArVA3kcl3VEiWqUA5mgXIsYVtVeUNq2yMJO6poC4+qsizfztyf9QUiyln/"),
+                  ')': (10.02, 0, 10, "eNqVyaEKwlAAheE7xJkNgkEWLYIIGgXBF9CwIgirPoDFZHBvIMOBQfEFbDarwTewWWZe3mDHc8/tgid9/MeYX5sD1cpxR86k2gPI2+KwAk7uvwJlIE0BxJL3AV7uPjJ2pIgKpRG1kVpUIjWos1SnLlKTOkgDaistqKWUUF3pDWTChGkv3am+xZi4WfhPoOhZpUxri5BIzT/7Ajx8Wm0="),
+                  '/': (9.52, 0, 10, "eNqVzK8PQWEchfF3fmxmkqRqiqCQBMEk8UZNVUiCQrpR1FTFFOGWKwnCjZqqKDYjGPP47rx/gDnpE54d536uA1SlGVxT0g62QvYBY6lhWVMawTMnbWDvTy4QChXLulIfPkVpCUefnWAhlCzrSYGpLM3h7LMEVkLhDQOpbVlNmsItLcUQCZk7TKS6ZS1pCK+8tIaD+2tf9mZSxg=="),
+                  '=': (14.61, 0, 15, "eNpjYBgK4D8SIMhVQQI0NWpQAgBSQ0sZ"),
+                  "'": (4.64, 0, 5, "eNpjYMAL/v+/gZ2gAwAARAYOLw=="),
+              }),
+              'head': (35, 26, {
+                  ' ': (5.09, 0, 1, "eNpjYCAIAAAjAAE="),
+                  'A': (17.69, 0, 18, "eNpjYBgaYNN/IMhEEhD+BRI5iiSS9R8MlBAixyAitXABRSDvPhDfgIvUAnmFJ4GECUzkxv//f6XygSIToAKmQPZ+BvE///+/YIaITACKpDMw7AJS7mAB5hf///8WZmBIAIosBot4AFkfVqxYsQVIf+EGiSz5jwSigQJcX5BFtgFFopEF/v8WY2DYDqRbIJbeATLzGMR+Ayl9iEgbkHmKIQ9I3oI6VR+kT23wxyYAsc2VlQ=="),
+                  'B': (15.81, 0, 16, "eNpjYBhk4D8E/PtwrIAdiQ8C5wRR+f9nQPnbV6zY9xtIv4DydYB0JJD+gsY/gar+rweKeZc8UO3bY4lm/zcrhHmiM5DMA5nPB2LwIfj2IIYK3L4dP4D0D05U9y9GNf+SMBL/86kyTobBBwC6fbO0"),
+                  'C': (18.28, 0, 18, "eNpjYBgSQKnt1Pvfb481yEL5jNV//kPA90qIwLr/CDAHJFINYv0+uv4SWCiDgUHxN5A+pQiUsnsBZL3mZGgFUi+EwfodLwCBA8NJoEgdis0fgCKOKCIgmw1QRD5iqDmNYU47UOS5ELJdSiCDTijA3POGi4GhFuzmI+svgt2cBZRiWo/krwVg7Uy1ML//qGWEhU/76Y9/3p9okh8a0QkAcbiLsg=="),
+                  'D': (17.45, 0, 17, "eNpjYBis4D8Y/Hl7ol0dWQAE/vWzoQr8/3+aGyqwfcWGi/9AjKVQAR0grXYIxPJECDBwXgGyNiIJMEQAWV8YkQQkQExpJAFWEFMDSUAMXUUIkPUZyQz280DWBoQtyntBLA+YS9ef/wtiLEPzy1luVN9OZEf49u+7Ex0aDIMaAACt2qow"),
+                  'E': (12.98, 0, 13, "eNpjYBgI8B8OGghxtq8AgRAIRwfZABTOdqgqBmT9BDi4TcM0GuYCIlw9EAAANJuINw=="),
+                  'F': (13.12, 0, 13, "eNpjYBgI8B8BCHG2rwADCEcH2QAUDlhZCLLRDQQ5uE2jiDMQAADMS3L3"),
+                  'G': (18.28, 0, 18, "eNpjYBgSQLzy4Kvfn28u9WeCCmR+/w8FF/XAAvP/I8BXC6BAPoj17/y6XR9AjCc8DDI/gfQlXaAUexdIKJ+hCUi+EoMYaGhiYqLEcAIoUo9iM0i3A5CGG87wB0gYoIh8BBIuKCKngEQbUGQFCHwCibQCiXeyEDNtgOyXDAq/gdQda5CA9zsgs4GBoRSs+9bGrfdA9DVOoNQiJH89UAVrz/oGE1grCQufigOvf7+9NNF8aEQnAGYMrbA="),
+                  'H': (17.55, 0, 18, "eNpjYBj04D8Q6IBZOiAmzUW2rwCB7UgiSIAEEXq6GVVk0AMACq2lkg=="),
+                  'I': (7.08, 0, 7, "eNpjYKAM/AcCHfpTlAEAEbFGqQ=="),
+                  'J': (13.88, 0, 14, "eNpjYBgM4D8Q6Awu3rEzZ85oM7CAeBoMDI+AVB6DOYgnysCwGEj93PYKSD4EajD68x8KykH6U39DOBuZwcYZLHr06+PhZKYBD2MAS1VeVA=="),
+                  'K': (16.73, 0, 17, "eNpjYBis4D8Q6IAYM4GMXzYIgUgQIw+hQu0zkF6K0MJxEUhd4kIIzAaSH1QQhkYDiX++CFtCvgCJJiRr3wDxdiYkARDwRnbYCyB+Ko4k4PcBSBxgQXJ6EIjsRfbLRBAViiTAdgpIfdZE8q3COyB9nQfJ+34gxmrk8OgFsUoGbbwxAACIFpcu"),
+                  'L': (11.45, 0, 11, "eNpjYKA9+A8EOoOLuX0FEISAmWDQgINJewAA32VaFQ=="),
+                  'M': (22.03, 0, 22, "eNpjYBgW4D8Q/JWFcliegbg6ENH/jVDRgP/Iok+YIaJbUUT/+4MFZf+iim4Fizb8RxX9Kw8UZHqEIgrU2AwU9f7//x+S6J7//5+yMDBs+P9/P5JoLBAHMEj+/v8/AUlU59L//9sZqv///8qLLFoCNFvx3v//SxiQRSX+/P9/BMhwQxFl2AbxIhOqaARYtJMBVZTjA4jWRhNlmAWkzjKgi1oDqXyE6LAAADat534="),
+                  'N': (18.05, 0, 18, "eNpjYBj04D8Q1CGYOhDqpxa6yP/jTOgi/wswRL4ooov8340q8gaIk1BEEv78//9eEllEpxNIrEMR4bgFJEOQRRhs//3//wJFhGEq1E6ECO9DdBEGDwwRhoUYIkIv0EUYghHMwQ0A5ke5eQ=="),
+                  'O': (18.86, 0, 19, "eNpjYBhaQLB4/+vfH061KMBFwj78h4DftUwQkfb/CLCdBSQSDWL+Pb3u0E8QowcoIvIZyDivDmRJbAWJmTMwVAGpl6JgE9guANnLGBiOAql6mD1A9gcGhvdAyhEqJA7SKcnwB0gaQIVYQULqYFVOqKqOAMkGJLPeY9q4BOquc3B3/TMBsmLArj+19uAPEKMDrL4TyY9bmCGmRn2CCvypY4KFjnDZwbd/Pp1uVxpi8cwAAFLXoPQ="),
+                  'P': (14.97, 0, 15, "eNpjYBgc4D8EvL3QIovEBYKPQSjc/991INztK9ZcBtHzIVygKEMbkH6I4FoA6R9YZWF6Z6OY/EUdmfveG9lVzTIwV+mguplK3MEBAPVqioE="),
+                  'Q': (18.91, 0, 19, "eNpjYBhaQLB4/+vfH061KMBFwj78h4DftUwQkfb/CLCNBSQSDWL+Pb3u0E8QowcoIvIZyDivDmRJbAWJmTMwVAGpl6JgE9guANnLGBiOAql6mD1A9gcGhvdAyhEqJA7SKcnwB0gaQIVYQUJqYFVOyKr4GY4AyQYks95g2jgT6q5zcHf9NQKyYsCuP7X24A8Qox+svhPJj+vZIKZGfYKJ/JKDhY5w2cG3v1++BIodZUUJSMUvQLEpqIGbBdIbiyLEuAco9M2A/hENAIjxsvI="),
+                  'R': (15.64, 0, 16, "eNpjYBhk4D8EfLg2URuZDwS/8lH5//+5QfnbV6w8BaJ3Q/k6QLoUSL9D4lsB6bcIvsxGJPV//vwFG+iAYv6fVBT7VivD3aOzCEhsQbhXRwOk3wbBZ1gJJA8j8XX/ASkfBJ9hA5C6yITgG4PoGCT3bgPS91gHW+wwAAADzaOp"),
+                  'S': (14.77, 0, 15, "eNpjYBgswGze7W/f7y22gvA6//2HgB4QL/k/HGQDueeB9O+d+/4CqUdA7ncgHcvA4AWSlmJgeA6kfBgYGB2AgIuBYR6Q+yZPEGaNxE2Qsl87UqAigpO/gM39Pl0YIsATvuwtSOC2FEwLS+RTIH8pA0NqRkaGGFDAFch9xcDwAEhNAnLzgPR7Bob5IF031p8CUTsZGFQ+wt38xxaoyvIJlPclGmwqd/6e57/enm+THTQxwAAA2SyGsA=="),
+                  'T': (14.19, 0, 14, "eNpjYBhQ8B8Z4OWtAILtIBaIAdarAxaHgaHCGzAAAAnmZtU="),
+                  'U': (16.92, 0, 17, "eNpjYBis4D8Q6CCzBq3AZyBlDuLzgATkGBhuAKk0kIAtkPGHmYFhIZB+oMjAIHwCyDgGlLABqfx6YNd7EB0NUjrzPxysYQQJsM2A8edzQYPEcubNz59vzLJmGNQAALFZksU="),
+                  'V': (17.52, 0, 18, "eNpjYBjsYM7////3QtlmQPY/eScg+UcEItIFZB9lYHoKpFIgIneAzGwGhj4gtQMsYAhk/RZlYDAB0r8EQCItQNZ2EOMmkBEPYlwHMmJBjAYgYxOQ1gbS33hBImpA1g8gqx5Ir4RYcQbIjGJguAyk/CEixUDmWrDS92wQEem/QAO4q4Aic2A+2Q/khJwFEk4wkVQg5xgQP2WCiQj+/A8GfYgA2AgRMUGIhIMFbiEFEudnkEgDwxABAGE4hq0="),
+                  'W': (25.25, 0, 25, "eNrlkT8vQ1EYxh/aRNNWxOATWEwYCDFI42/jS9gkBqIDicFQIk18BzHUIHTzZ8EgiFFiMHSQmEQMgkaq6Ov3nl5fgpPc9/k95znn3vecK/3xkTVGh9MB8JV2KkMb6U/qJK752ZeMQ611IKsr6jK21+ctDw2jtZQKSAk7H4JTKIdeSBPIHbYUgkpcKqKrUqqGtkuPZt9Qn3SLZFh6iY6qi7rLs6Ak+XsLwTp2UTPUwYp/bgg68a7HgB1tm73Ejs0eNBe1qeSHWVn3ZodaYa5zizIQDn9uVu8O78tQp298bwjWsJs8/UqwuchV7Deua4TJqtlrLHQIWa4RJKrhbEdgIZD1RDd8FtwSNBXoqSkK8sF6J21+eNv7/SfejL3FHa8dZ/Ufxg+jnu2W"),
+                  'X': (17.16, 0, 17, "eNpjYBikQOnr////14OZk4GszzIM+UDqfwSQr/0byChgYGA6AqRfizIw7AbSZ5mBMmrfgKwVDAFA8o8xWG8JSFP4XSAxAWIu8wmQJBA/5oHapPnjPxgEwO2uBPM3IBwjDtLwXxchMB+sYj6cbwcx4r8HlM92Hcj5CcSP+CACdUD2C9tfQHIWmK/6HchMZmgAaXIBCewBMs4wMbBeBNIPgE6LBclYAyWMQL6dyiD4CkgtA+ttBbL+OQzWiGMAADePjsk="),
+                  'Y': (16.11, 0, 16, "eNpjYBhcYPL///+/i4NYjFeBzL0S34BkK4jvA2T8t2boAZLveID8Q0DGdgYG0c9AuoiBwQwkbQoUbwPSj1kZ1gCpjSB9Qh+BrHiVv////9MHW9EA5F+ZASRWQ6zkewtk//v//68W1A2V/8FgCcxN3K9A3D+qcEcWg/jzEI7mhNkNAyC+DhX5gwcAAMYZcW0="),
+                  'Z': (14.3, 0, 14, "eNpjYBhQ8B8J4OetgIDPQM5dmO5IIOeXKZSj9BHIK4ZyWE8COVsZobwuIOeZKJTj9u///7+OUI74C6BUE5TDuBPIOcwM5ZUBOW9loRyzX0CeP8zeu0DOe6iDSPHDgAIAq9OC/g=="),
+                  '0': (15.64, 0, 16, "eNpjYBh44L/x6c9X+1KYIDzGhf8h4CAXmF/5HwYWgrgCH4GsFxtuA8l/OkB+IpDxUJCB5RCQ7gLylwHpZiAdAaQvAOlLQDoISKsD6R/MDAzvgLQFkM8LMlGCgeEXkNID8plBfFUIXx/IZ4Hy30LV80DVg8zzB/JVoOaB7GsB8sOB9EUgnQSkn4sxcJyAukfwE5Dxast9kHtB9jDUwP2zGOw/piVQ7mFuaHgEbn7+6/WBNGaGQQgADBWXmQ=="),
+                  '1': (9.03, 0, 9, "eNpjYKAOaPgPBjpYGCErVkAYQDCwDOoCAIFNU+8="),
+                  '2': (13.7, 0, 14, "eNpjYKA74K868+7Ho5V2YI7ho/8QUAfkCME4//97MDCUg+gze/8ByR0MDGeA1EIGhiog9Y6B4Q2QcmRgMANSPxkYzC0sLLgYGAKBvPtwa9YBefNhHHeQWWZQjupbJCm1J0DOSW4Ix+oVkHNdGMKJ/g7kXJQGs5k6QQZs44XI7ABxfq1eAQIMDP+RAH7egAIAfOuIBQ=="),
+                  '3': (14.52, 0, 15, "eNpjYKAfYHRomDuvzZMNwtM89x8M7tqDeNIv/0PBFz0gd+p/OFgL5N4H0rfVBZYAqddA7qYdO3ZEMjBYALnvEcbXALm7oWzPtVeAvB9mUG4ByKAL1gzI3E0aKNz/b3VgfA79fUD+DiCLBwiYGBhUgNx/HAwM34C0HQMDN0i5MgPDTSA1j4EhHMQVgLr5wvZfQPIKUK/SV7gXYkGmur+H8johtki2nPn489FKR4bBAwAJEYnK"),
+                  '4': (16.25, 0, 16, "eNpjYBiUgP3cfyDQgfMn/0fh+/9H4cu+ReEzH/r//yISv/n//z8mCL7j3///uxngfJGn///f4YTzGbf+///PkQHOLwbSsxgQ/F//kQFEHB9/BRSAeNtXIHyI6j/C/EECAEOJiRY="),
+                  '5': (15.59, 0, 16, "eNpjYBho8B8BZIjlb18BBkIwvg6aeeh813mvvlzIYobzP4KNW82EZn4CnH9y9x8geRrE/wMEcxgYEoH8fzwIY3lBypSBDHsHBwegQ4RAfHkg/wWQnsLAkA2kvrMB+etAEif2/AWSW0EazX/BrPtrBTYp4guE+ycTarRC56UPPx8tNmIYhAAAXrWZnw=="),
+                  '6': (15.28, 0, 15, "eNpjYKAj4IvsXdifzAvlBb3+DwKfwsA8tz//IeCfF5DHcus/DNxnYmDwANK/QzhdvgNpewaGSUBqHlBV1ZYtW7wZGA4CuTEIW54Audb+R7582AsyieEzkDsTYlQFkPsXbvD/fxYMDCAT/3/YegVELWVgeAOkXkozMC4A0g8YGM4DqWlATXZA+gcDwzIgNR3ItQXS7xgYUkGKxSGKzzIwiIHMerf1EsioKqCqLrhFjwSBXNaNUN5DQ4g7QzY8/vH2TKUgw6ABAP0gpFA="),
+                  '7': (12.84, 0, 13, "eNpjYKAT+I8E8HBWQMAxIPsOTOtiIKcIypb89f//VwEopxUoMQvK5nwN5OhDOWlA9mGY9qtATjiU7Q5kP2OFcnYAOQ1Qtua///9/SUI5M4ESK6Bs4W9Ajg2UUw1kX4SyWZ8COalQTgyQ/Z6LYcAAAMreZ8o="),
+                  '8': (15.55, 0, 16, "eNpjYKA7kK4/9fLXy9MN0hBuxKf/EPApAsS1/P0fBn5bAvlbQKw7m+6AqM1A/hsgvYiJgXkJkH4N5IN0WwNpGyD9AUgfBNK+QDoASO8F0m5///+/bsZpefv//z8OIAtiPkCN/wi2j0H5BJR/WgXElXoKYv8DEU8lgfxpQMZ1Y2bD60B6CpD/EGq+H5B+CKS/A2lbIG0LpL8D6btAehULA/MKkLOh+v/fg7h/GpAv/xbuv7fyIAvNHkG5j80hAcJdeODFr5cHCrkZBiEAABxBrdQ="),
+                  '9': (14.77, 0, 15, "eNpjYKAj0K6ZPbPGCMrhXv4fDFZxgbnb/kPBMhAv5D8cgNRvBNLX1CV3Aak+IPcxkA5nYNABUheA3J9A2oSBgQNIfWNkYHgDpEMZGNRAmsUYGM4AqSsaIiAj/isyMNQjTP6vycAg/BLC/AfEqkCzzJ+DeMdBNomDHMKbNmNWAuv+////sDAwSFhYWMgCBZ/9/38bSMUBFZ1kZnAGUkuBXBWQGTc3fgGSXiCtq2HWXGMCcQWOQ3jv1CD+Z8069vbXg9kKDIMHAAClQpwC"),
+                  '+': (15.08, 0, 15, "eNpjYBgq4D8Q6FDO/Y8ECHJXAAGIuR1IU8EZgx0AAGMMUpA="),
+                  '-': (13.92, 0, 14, "eNpjYBh2YAUCAHn/EYAAb5gDAFRtKBg="),
+                  '%': (20.88, 0, 21, "eNpjYBjSwOXgl6+HXEEsw3///y8Bi3n+/Q8Efz2AzO3///9WAQue+P83OPjv/+MMDLZAyVkQ3d//32dgePD/OwPDkf//f8hCBL/8/6Gl+/P/ZwYfoMIJUHt2/QeDnYwX////Ig4VNP4CEvtiHAUkW+FOUpt59txsdZY7//+/F0RzbQZQYTWDVmaeOUKM8+n//694+oGu/7+GFSZYBuQVRkDsrIWK8b/9//8xx6b///31fv+/CRVsASpIY7j0/z8bw73/PyFiYkBn3WFhOPX/v4Hwt/8fIIKTgApjwNTX9///7wCLyf/8//8qEwODwnuQPb+swIILgMwgEEN78+fvB22HdvJgAACdAJ9B"),
+                  '#': (21.7, 0, 22, "eNpjYBjkIKehoUEQSMcBaXmYIPvP//+/sQAZT////y8GEzUDco4CaSkg/RBuQDaQNwFI+wPpNWCRFUBwE8g7C6TPA+nrK1YARf9jAhJFgaAeyKoB0slAeibcCVuBPHcgPR1Ip8BFXwF5QkD6DJA2gDlsLZDzE+TAXyDnUs1hHEDjvjIDGc+AIqIwF1gAOYcxAiwXyOuDBthauOgiIC8KSDcB6UqGYQQAwvXjSw=="),
+                  ':': (6.81, 0, 7, "eNpjYKABsDj77ZwFA8P9////32NgeACkHjAwWJ//fsGaKO2K+z8fVGRg2A/Ut4+B4QuQ+sLAcBhIHWZgUD305Ygqpe4DABCeIuA="),
+                  '.': (6.77, 0, 7, "eNpjYBh8QHH/54OKDAz7////v4+B4QuQ+sLAcBhIHWZgUD305YgqpRYAACAHE1w="),
+                  ',': (6.89, 0, 7, "eNpjYBi0QPT////bGBg8gFQoA0P1//9v2BgY1v3/PxEo9/D/fwMGBpH//88BOe7//+eQZDIAHmcWqw=="),
+                  '(': (11.45, 0, 11, "eNqVzz8LQWEYBfAXg80k+y0LFtkoZTaZZBWD5UYZ7uAL2OwW6/0Md7RZDEqERBYb3d5Sose5zykzZ/p1huePMT+lbEUOKucmYguREgsR6WvZg1bxSMkr2NCyDR1jyjk4UmXeYE7Zgk4cPwF9MgA9cgc2yTtYJZ9giXyBRTIEK+T5e4HuHZBTcEZ2wS2ZBcWh1+CQ9MANmX7AdXoMLvVNk7rALusa7rB5uoN6b/7IBy0ndi0="),
+                  ')': (11.45, 0, 11, "eNqV0L8KQXEUB/Cr5A5XkY1SBnUtLAYpD4DFaDEonsJguYPFG3gDu7IofxbPIJtMJgb/Ssf3fE+/Wc706XT61vl63q85iLxaxtJV5FE1D0XkmDRv4YmxAT6z5j0cGfvgOUam33Dd1itwbIzApbEDnoxl8JMgM6DkSF9ZJOPKkEwp82SoDMgmdLGwEbgzLsApFdzBNtmFbj65AWdUTaMq5BqaUwO9LLhKpOeKcs/8MV+G1Hcv"),
+                  '/': (10.88, 0, 11, "eNqVzjELQXEYxeF/IZPu4AOIwa6UwX4ZLFYx2JUYzKIsdxaDXekuZqUsZlE+gbqDTVKG6zi95wvwTk+/s7zO/XRDABMxJGtiBMSeqcB4VuyQC3FJtsULmTd5MRAp1hlDcUoOxD1ZMSWfwCtlLDMetPfJmbghG+IN+GRNOcarYotciXOyK57IoinDX+6KPuNWHJMjcUdWTYkH8E4bS4xH7T0yENdk0/19X6/Vbn8="),
+                  '=': (16.7, 0, 17, "eNpjYBhO4D8yIE5gBTIgzhYMLWRYO4wBAHw3XsM="),
+                  "'": (5.3, 0, 5, "eNpjYCAM/v//j52gPwAAeZgO8g=="),
+              }),
+          }
+
+          # --------------------------------------------------------------------------------------------
+          # Brushed-metal noise (deterministic: same skin on every build)
+          # --------------------------------------------------------------------------------------------
+          def h01(n):
+              """Integer hash -> 0..1."""
+              n = (int(n) * 0x9E3779B1) & 0xFFFFFFFF
+              n ^= n >> 15
+              n = (n * 0x85EBCA77) & 0xFFFFFFFF
+              n ^= n >> 13
+              return (n & 0xFFFF) / 65535.0
+
+
+          def streak(x, y, seed):
+              """About -1.2 .. +1.2: long thin horizontal brush lines, broken into short runs."""
+              row = h01(int(y) * 977 + seed)
+              run = h01(int(y) * 131 + (int(x) // 41) * 7919 + seed + 5)
+              fine = h01(int(x) * 31 + int(y) * 1009 + seed + 11)
+              return (row - 0.5) * 1.2 + (run - 0.5) * 0.9 + (fine - 0.5) * 0.25
+
+
+          def clamp8(v):
+              return max(0, min(255, int(round(v))))
+
+
+          def shade(c, d):
+              return (clamp8(c[0] + d), clamp8(c[1] + d), clamp8(c[2] + d), c[3])
+
+
+          def brushed(y0, y1, c0, c1, seed, amp=7.0):
+              """Vertical gradient c0 -> c1 with horizontal brushing on top."""
+              base = K.vgrad(y0, y1, c0, c1)
+              return lambda px, py: shade(base(px, py), streak(px, py, seed) * amp)
+
+
+          # --------------------------------------------------------------------------------------------
+          # Drawing overrides (same geometry as the SDK kit, silver surfaces) - identical to the other plugins
+          # --------------------------------------------------------------------------------------------
+          def turned(cx, cy, radius, seed=3):
+              """Turned-aluminium knob face: concentric brush lines and a two-lobed highlight."""
+              light = -0.75 * math.pi
+
+              def f(px, py):
+                  dx, dy = px - cx, py - cy
+                  rad = math.hypot(dx, dy)
+                  lobes = math.cos(2.0 * (math.atan2(dy, dx) - light))
+                  ring = h01(int(rad * 2.4) + seed * 101) - 0.5
+                  fine = h01(int(px * 13) + int(py * 29) * 7 + seed) - 0.5
+                  lum = THEME["face"] + (30 if THEME["face"] > 150 else 34) * lobes * (0.35 + 0.65 * min(1.0, rad / radius)) + ring * 16 + fine * 4
+                  return (clamp8(lum), clamp8(lum + 1), clamp8(lum + 4), 255)   # a touch cool
+              return f
+
+
+          def knob_static(size, th):
+              c = K.Canvas(size, size)
+              cx = cy = size / 2.0
+              r = size / 2.0
+              ring_out, ring_in = r - 1.0, r - max(4.0, size * 0.1)
+              body_r = ring_in - max(3.0, size * 0.07)
+              K.arc(c, cx, cy, ring_in, ring_out, -K.SWEEP / 2.0, K.SWEEP / 2.0, th["track"])
+              K.circle(c, cx, cy + 1.5, body_r + 1.0, K.with_alpha(th["outline"], 150))
+              K.circle(c, cx, cy, body_r, K.light_rim(cx, cy, th["bodyLight"], th["bodyDark"]))
+              face_r = body_r - max(1.5, size * 0.035)
+              K.circle(c, cx, cy, face_r, turned(cx, cy, face_r))
+              return c, (cx, cy, ring_in, ring_out, body_r, face_r)
+
+
+          def fader_cap(g, th):
+              w, h = g["cap_len"], g["cap_th"]
+              c = K.Canvas(w + 2, h + 4)
+              K.rrect(c, 1, 3, w, h, 5.0, K.with_alpha(th["outline"], 170))
+              K.rrect(c, 1, 1, w, h, 5.0, brushed(1, 1 + h, th["thumbLight"], th["thumbDark"], 23, 6.0))
+              K.rrect_outline(c, 1, 1, w, h, 5.0, 1.0, K.with_alpha(th["outline"], 180))
+              cx = 1 + w / 2.0
+              K.capsule(c, cx, 1 + h * 0.28, cx, 1 + h * 0.72, 2.0, th["accentDark"])
+              K.capsule(c, cx, 1 + h * 0.28, cx, 1 + h * 0.72, 1.4, th["accent"])
+              return c
+
+
+          def render_button(th, on, w=120, h=44, led=True):
+              """Blue brushed key: deep blue at rest, bright lit blue when selected."""
+              c = K.Canvas(w, h)
+              rad = 8.0
+              K.rrect(c, 1, 3, w - 2, h - 4, rad, K.with_alpha(th["outline"], 150))
+              top, bottom = BTN_ON if on else BTN_OFF
+              K.rrect(c, 1, 1, w - 2, h - 4, rad, brushed(1, h - 3, top, bottom, 17, 6.0))
+              K.rrect_outline(c, 1, 1, w - 2, h - 4, rad, 2.0 if on else 1.0, BTN_EDGE_ON if on else BTN_EDGE_OFF)
+              if on and not led:
+                  K.rrect(c, 10, h - 9, w - 20, 3, 1.5, BTN_EDGE_ON)
+              if led:
+                  lx, ly, lw, lh = 11, (h - 4) / 2.0 + 1 - 9, 6, 18
+                  if on:
+                      K.rrect(c, lx - 3, ly - 3, lw + 6, lh + 6, 6.0, th["accentGlow"])
+                  K.rrect(c, lx, ly, lw, lh, 3.0, BTN_EDGE_ON if on else th["ledOff"])
+              return c.rows(), w
+
+
+          # --------------------------------------------------------------------------------------------
+          def write_png_rgba(path, width, rows):
+              def chunk(tag, data):
+                  body = tag + data
+                  return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+              raw = b"".join(b"\0" + bytes(r) for r in rows)
+              png = b"\x89PNG\r\n\x1a\n"
+              png += chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows), 8, 6, 0, 0, 0))
+              png += chunk(b"IDAT", zlib.compress(raw, 9))
+              png += chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+
+
+          # --------------------------------------------------------------------------------------------
+          # Page background: brushed aluminium, 1280 x 628 (the tab area, drawn 1:1), logo, title, captions
+          # --------------------------------------------------------------------------------------------
+          def draw_logo():
+              """The invader on a black plate (a canvas with room for the drop shadow), LOGO_PLATE px square.
+              Cell geometry is measured from the supplied 512 px logo and scaled."""
+              s = LOGO_PLATE / 512.0
+              pad, size = 6, LOGO_PLATE
+              c = K.Canvas(size + 2 * pad, size + 2 * pad)
+              rad = size * 0.11
+              K.rrect(c, pad, pad + 3, size, size, rad, (0, 0, 0, 110))
+              K.rrect(c, pad, pad, size, size, rad, K.vgrad(pad, pad + size, (24, 25, 28, 255), (2, 2, 3, 255)))
+              K.rrect_outline(c, pad, pad, size, size, rad, 1.0, (112, 116, 124, 255))
+              for r, line in enumerate(LOGO):
+                  for col, ch in enumerate(line):
+                      if ch == "#":
+                          K.rrect(c, pad + (85 + 43.57 * col) * s, pad + (99 + 43.0 * r) * s, 37 * s, 37 * s, 1.0,
+                                  (248, 250, 253, 255))
+              return c, pad
+
+
+          def blend_canvas(rows, canvas, x0, y0):
+              for y in range(canvas.h):
+                  if not 0 <= y0 + y < len(rows):
+                      continue
+                  row = rows[y0 + y]
+                  for x in range(canvas.w):
+                      r, g, b, a = canvas.px[y * canvas.w + x]
+                      if a <= 0.0:
+                          continue
+                      i = (x0 + x) * 4
+                      row[i] = clamp8(row[i] + (r - row[i]) * a)
+                      row[i + 1] = clamp8(row[i + 1] + (g - row[i + 1]) * a)
+                      row[i + 2] = clamp8(row[i + 2] + (b - row[i + 2]) * a)
+
+
+          def text_size(name):
+              w, h, baseline, _ = TEXT_MASKS[name]
+              return w, h, baseline
+
+
+          def blend_text(rows, name, x0, y0, colour, alpha_rows=False):
+              """Paint a pre-rendered mask. alpha_rows: the target is transparent, so write colour + alpha."""
+              w, h, _baseline, packed = TEXT_MASKS[name]
+              alpha = zlib.decompress(base64.b64decode(packed))
+              for yy in range(h):
+                  if not 0 <= y0 + yy < len(rows):
+                      continue
+                  row = rows[y0 + yy]
+                  for xx in range(w):
+                      a = alpha[yy * w + xx] / 255.0
+                      if a <= 0.0:
+                          continue
+                      i = (x0 + xx) * 4
+                      if alpha_rows:
+                          row[i], row[i + 1], row[i + 2] = colour[0], colour[1], colour[2]
+                          row[i + 3] = max(row[i + 3], clamp8(a * 255))
+                      else:
+                          for k in range(3):
+                              row[i + k] = clamp8(row[i + k] + (colour[k] - row[i + k]) * a)
+
+
+          def text_at(rows, key, cx, baseline_y, colour, align="centre"):
+              w, _h, b = text_size(key)
+              x = int(round(cx - w / 2.0)) if align == "centre" else (int(round(cx - w)) if align == "right" else int(cx))
+              blend_text(rows, key, x, int(round(baseline_y)) - b, colour)
+
+
+          def fill_rows(rows, x, y, w, h, colour):
+              for yy in range(max(0, y), min(len(rows), y + h)):
+                  row = rows[yy]
+                  for xx in range(max(0, x), min(len(row) // 4, x + w)):
+                      i = xx * 4
+                      row[i], row[i + 1], row[i + 2] = colour[0], colour[1], colour[2]
+
+
+          def panel(rows, box, fill, radius=12.0, bezel=True):
+              """A recessed panel: dark bevel + shadow, then the face."""
+              x, y, w, h = box
+              c = K.Canvas(w + 8, h + 8)
+              K.rrect(c, 3, 5, w, h, radius + 1, (0, 0, 0, 70))                 # shadow
+              if bezel:
+                  K.rrect(c, 4, 4, w, h, radius, K.vgrad(4, 4 + h, THEME["bezel"][0], THEME["bezel"][1]))
+                  K.rrect(c, 6, 6, w - 4, h - 4, radius - 2, fill)
+              else:
+                  K.rrect(c, 4, 4, w, h, radius, fill)
+              blend_canvas(rows, c, x - 4, y - 4)
+
+
+          def brushed_rows(w, h, seed):
+              base = K.parse_argb(THEME["greys"]["bg"])
+              amp = THEME["amp"]
+              sheen = [7 * math.sin(x / 190.0 + 0.6) + 4 * math.sin(x / 53.0) + 5 * math.sin(x / 611.0) for x in range(w)]
+              runs = w // 41 + 2
+              rows = []
+              for y in range(h):
+                  fall = -((y / float(h)) - 0.5) * 8.0                  # slightly lighter at the top
+                  row_n = (h01(y * 977 + seed) - 0.5) * 1.2 * amp
+                  run_n = [(h01(y * 131 + k * 7919 + seed + 5) - 0.5) * 0.9 * amp for k in range(runs)]
+                  row = bytearray(w * 4)
+                  for x in range(w):
+                      fine = (h01(x * 31 + y * 1009 + seed + 11) - 0.5) * 0.25 * amp
+                      d = sheen[x] + fall + row_n + run_n[x // 41] + fine
+                      i = x * 4
+                      row[i] = clamp8(base[0] + d)
+                      row[i + 1] = clamp8(base[1] + d)
+                      row[i + 2] = clamp8(base[2] + d * 1.05)
+                      row[i + 3] = 255
+                  rows.append(row)
+              return rows
+
+
+          def draw_logo_and_title(rows, w, h):
+              logo, pad = draw_logo()
+              plate_x = w - LOGO_MARGIN - LOGO_PLATE
+              plate_y = h - LOGO_MARGIN - LOGO_PLATE
+              blend_canvas(rows, logo, plate_x - pad, plate_y - pad)
+              # title, to the left of the logo, its baseline level with the bottom of the invader artwork
+              tw, th, tb = text_size("title")
+              art_bottom = plate_y + int(round((99 + 43.0 * (len(LOGO) - 1) + 37) * LOGO_PLATE / 512.0))
+              blend_text(rows, "title", plate_x - TITLE_GAP - tw, art_bottom - tb, TEXT_BLACK)
+
+
+          # --------------------------------------------------------------------------------------------
+          # Control layout
+          # --------------------------------------------------------------------------------------------
+          GRID_GAP = gen_ui.SLOT_X[1] - gen_ui.SLOT_X[0] - gen_ui.SLOT_W      # the grid's normal gap (42 px)
+          SEG_Y = 46          # top of the segment buttons inside their slot (the SDK uses 54); leaves room for the names below
+          PARAMS = None       # gen_ui.ParamTable, set in main()
+
+
+          def handle(name):
+              return PARAMS.lookup(name, "make_silver").handle
+
+
+          def param_index(name):
+              return PARAMS.lookup(name, "make_silver").index
+
+
+          _orig_build_tui = gen_ui.build_tui
+
+
+          def get_key(o, key):
+              for k, v in o:
+                  if k == key:
+                      return v
+              raise KeyError(key)
+
+
+          def recolour(value, swap):
+              """A copy of a TUI tree with every string in swap replaced (images and label colours)."""
+              if isinstance(value, gen_ui.Obj):
+                  return gen_ui.Obj((k, recolour(v, swap)) for k, v in value)
+              if isinstance(value, list):
+                  return [recolour(v, swap) for v in value]
+              if isinstance(value, str):
+                  return swap.get(value, value)
+              return value
+
+
+          def dark_name(definition):
+              return definition + " dark"
+
+
+          THEMED_SKIP = ("knob overlay", "knob overlay bipolar", "menu overlay", "sliderWithFocus")
+
+
+          _orig_dump_json = gen_ui.dump_json
+
+
+          def dump_compact(value, indent=0):
+              """gen_ui.dump_json without the whitespace (keeps the duplicate keys): the file is large."""
+              if isinstance(value, gen_ui.Obj):
+                  return "{" + ",".join(gen_ui.json.dumps(str(k)) + ":" + dump_compact(v) for k, v in value) + "}"
+              if isinstance(value, dict):
+                  return dump_compact(gen_ui.Obj(value.items()))
+              if isinstance(value, (list, tuple)):
+                  return "[" + ",".join(dump_compact(v) for v in value) + "]"
+              return _orig_dump_json(value)
+
+          def radio_component(style, overlay_name, n):
+              """gen_ui.radio_component with the segment buttons raised to SEG_Y so their names fit inside the slot."""
+              width, xs = gen_ui.SEGMENTS[n]
+              children = [gen_ui.focus_child(style),
+                          gen_ui.entry("name", "Label", gen_ui.label_data("Name", style["muted"], 24.0), "15 8 248 34",
+                                       "No", "Show", "Always")]
+              for i, x in enumerate(xs):
+                  children.append(gen_ui.entry("seg %d" % i, "Button",
+                                               gen_ui.button_data("seg%d_on.png" % n, "seg%d_off.png" % n, i, n),
+                                               "%d %d %d 40" % (x, SEG_Y, width), "No", "Show", "Always"))
+              return gen_ui.component_definition(gen_ui.control_actions(overlay_name, double_click=False), children,
+                                                 "00000000")
+
+
+          def rect(x, y, w, h):
+              return "%d %d %d %d" % (x, y, w, h)
+
+
+          def filmstrip(name, image, frames, hname, bounds):
+              data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", image),
+                                ("numFrames", frames), ("handleName", hname))
+              return gen_ui.entry(name, "Image", data, bounds, "No", "Show", "Always")
+
+
+
+          def theme_gate(t):
+              return ["IndexedEnabling/%d/%d/%s" % (t, len(THEME_ORDER), handle("Theme"))]
+
+
+          def themed_slot(name, definition, param_handle, x, y):
+              """A control slot twice: the Light definition while Theme = Light, the Dark copy while Theme = Dark."""
+              out = []
+              for t, (suffix, d) in enumerate((("", definition), (" dark", dark_name(definition)))):
+                  out.append(gen_ui.entry(name + suffix, d, gen_ui.obj(("version", 1), ("handleName", "Data")),
+                                          rect(x, y, gen_ui.SLOT_W, gen_ui.SLOT_H), "Yes", "Hide", "Always",
+                                          remap=[("Data", param_handle)], invalidating=theme_gate(t)))
+              return out
+
+
+
+          def mixc(a, b, t):
+              return tuple(clamp8(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+
+          def ink_rows(key):
+              """First and last row of a text mask that has ink, relative to its baseline."""
+              w, h, b, packed = TEXT_MASKS[key]
+              alpha = zlib.decompress(base64.b64decode(packed))
+              inked = [yy for yy in range(h) if max(alpha[yy * w:(yy + 1) * w]) > 40]
+              return inked[0] - b, inked[-1] + 1 - b
+
+
+
+          def draw_captions(rows, page):
+              for key, cx, baseline_y in caption_spots(page):
+                  if key not in TEXT_MASKS:
+                      print('make_silver: no pre-rendered text for "%s"; that button name is not drawn.' % key)
+                      continue
+                  text_at(rows, key, cx, baseline_y, TEXT_BLACK)
+
+
+          def make_background(path, page, w=1280, h=628, seed=41):
+              """1.4.0: a two-frame strip, one frame per theme (THEME_ORDER)."""
+              strip = []
+              for name in THEME_ORDER:
+                  set_theme(name)
+                  strip += page_rows(page, w, h, seed)
+              set_theme("Light")
+              write_png_rgba(path, w, strip)
+
+
+          # ---- Arp Seq: the parts that differ from the other plugins (assembled into make_silver.py by assemble_arp.py) ----
+
+          def compose_text(key, text, size):
+              """Put an upper-case text together from a glyph atlas (GLYPHS[size]) and add it to TEXT_MASKS[key]."""
+              if key in TEXT_MASKS:
+                  return key
+              lh, base, glyphs = GLYPHS[size]
+              pen, parts = 0.0, []
+              for ch in text:
+                  adv, xoff, w, data = glyphs.get(ch, glyphs[" "])
+                  parts.append((pen + xoff, w, data))
+                  pen += adv
+              left = min([0.0] + [x for x, _w, _d in parts])
+              width = max(1, int(math.ceil(max([pen] + [x + w for x, w, _d in parts]) - left)))
+              buf = bytearray(width * lh)
+              for x, w, data in parts:
+                  alpha = zlib.decompress(base64.b64decode(data))
+                  x0 = int(round(x - left))
+                  for yy in range(lh):
+                      src = alpha[yy * w:(yy + 1) * w]
+                      row = yy * width
+                      for xx, v in enumerate(src):
+                          if v and 0 <= x0 + xx < width and v > buf[row + x0 + xx]:
+                              buf[row + x0 + xx] = v
+              TEXT_MASKS[key] = (width, lh, base, base64.b64encode(zlib.compress(bytes(buf), 6)).decode())
+              return key
+
+
+          def txt(size, text):
+              return compose_text("%s:%s" % (size, text), text, size)
+
+
+          # Names painted under the segment buttons (choice -> text).
+          CAPTIONS = {"Play": "PLAY", "Always": "ALWAYS", "Light": "LIGHT", "Dark": "DARK", "Off": "OFF", "On": "ON",
+                      "Free": "FREE", "Pattern": "PATTERN", "Steps": "STEPS", "Played": "PLAYED", "Pause": "PAUSE",
+                      "Advance": "ADVANCE", "Normal": "NORMAL", "Invert": "INVERT"}
+          DEF_OVERRIDE = {"Hold": "radio2"}              # Off / On as two segment buttons, like the other switches
+
+          # Function keys: ARP on F1, the step lanes as sub-tabs (press the key again for the next lane), SETTINGS on F5.
+          # page name -> (fnKeyIndex, fnKeySubIndex), both 0-based.
+          FN_KEYS = {"ARP": (0, 0), "STEPS": (1, 0), "LENGTH": (1, 1), "RATCH": (1, 2), "NOTE": (2, 0), "SHIFT": (2, 1),
+                     "OCT": (2, 2), "VEL": (3, 0), "GATE": (3, 1), "SETTINGS": (4, 0)}
+
+          # The step lanes: page -> (parameter name prefix, first parameter, plain min, max, bar frames, bipolar, segments,
+          # colour group, help text)
+          LANE_INFO = {
+              "STEPS":  ("On", 16, 0, 1, 2, False, 0, 0, "TAP A STEP TO TURN IT ON OR OFF.  OFF STEPS ARE RESTS."),
+              "LENGTH": ("Len", 32, 1, 8, 8, False, 8, 0, "HOW LONG EACH STEP LASTS, IN RATE UNITS."),
+              "RATCH":  ("Ratch", 48, 1, 4, 4, False, 4, 0, "NOTES PLAYED INSIDE THE STEP (RATCHETS)."),
+              "NOTE":   ("Note", 64, -8, 8, 17, True, 0, 1, "PICKS ANOTHER NOTE OF THE CHORD:  +1 = THE NEXT ONE IN THE ARP."),
+              "SHIFT":  ("Shift", 80, -24, 24, 25, True, 0, 1, "MOVES THE NOTE: SCALE STEPS WITH A SCALE, SEMITONES WITH SCALE OFF."),
+              "OCT":    ("Oct", 96, -3, 3, 7, True, 0, 1, "OCTAVES UP OR DOWN."),
+              "VEL":    ("Vel", 112, 1, 127, 32, False, 0, 2, "VELOCITY OF EACH STEP."),
+              "GATE":   ("Gate", 128, 5, 200, 40, False, 0, 2, "NOTE LENGTH, % OF THE STEP."),
+          }
+          LANE_ORDER = ("STEPS", "LENGTH", "RATCH", "NOTE", "SHIFT", "OCT", "VEL", "GATE")
+          GROUP_COLOURS = ((80, 150, 255), (80, 150, 255), (255, 178, 52))    # rhythm and pitch (offsets) blue (1.1.0: pitch
+                                                                               # was violet), feel amber
+          S = 16
+
+          MARGIN = 26
+          COL_W, COL_P = 66, 74                      # step columns: 66 px wide, 8 px apart
+          X0 = (gen_ui.SCREEN_W - (15 * COL_P + COL_W)) // 2     # 52
+          SPAN = 15 * COL_P + COL_W                  # 1176
+          WELL = (MARGIN, MARGIN, gen_ui.SCREEN_W - 2 * MARGIN, 410)   # the dark well with the steps
+          TITLE_IMG = (X0, 38, SPAN, 36)             # lane name + help line (an image per lane)
+          NUM_BASE = 100                             # step numbers' baseline
+          LED_Y, LED_H = 108, 12
+          BAR_Y, BAR_H = 128, 262
+          VAL_Y, VAL_H = BAR_Y + BAR_H + 4, 30
+          LANE_SLOTS = (("Length", 21), ("Rate", 21 + gen_ui.SLOT_W + 42), ("Order", 21 + 2 * (gen_ui.SLOT_W + 42)))
+          LANE_SLOT_Y = 474
+
+          ROWS_Y = (6, 120, 234, 348)
+          ARP_LCD = (MARGIN, 490, 920, 70)          # 1.1.0: under the fourth row (Motif), left of the title
+          SLED_P, SLED_W, SLED_H = 36, 28, 12        # the ARP page's step LEDs
+          SLED_X = ARP_LCD[0] + 22
+          NOTE_RO = (640, ARP_LCD[1] + 18, 170, 34)
+          HELD_RO = (810, ARP_LCD[1] + 18, 120, 34)
+          THEME_SLOT = (21, 470)                     # the Theme switch on SETTINGS, under the row (no Q-Link)
+          MIDI_LCD = (330, THEME_SLOT[1] + SEG_Y - 4, 380, 48)
+          LCD_TEXT, LCD_MUTED = "fff0f5ff", "ff8fb4f0"
+          READOUT_RGB = (240, 245, 255)
+          MUTED_RGB = (143, 180, 240)
+
+          NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+          NOTE_READOUT = ["NOTE  -"] + ["NOTE  %s%d" % (NOTE_NAMES[n % 12], n // 12 - 2) for n in range(128)]
+          HELD_READOUT = ["HELD  %d" % k for k in range(17)]
+          MIDI_READOUT = (["MIDI OUT   OFF", "MIDI OUT   OPENING", "MIDI OUT   NO ALSA", "MIDI OUT   FAILED"]
+                          + ["MIDI OUT   READY  ON  CH %d" % c for c in range(1, 17)])
+
+
+          def is_lane(page):
+              return page.name in LANE_INFO
+
+
+          def col_x(s):
+              return X0 + s * COL_P
+
+
+          def control_def(page, ctl):
+              return DEF_OVERRIDE.get(ctl.param.name, ctl.definition)
+
+
+          def slot_positions(page):
+              """[(control index, x, y)] for the knob / switch slots of the ARP and SETTINGS pages: centred rows of up to four."""
+              if is_lane(page):
+                  return []
+              idx = [i for i, c in enumerate(page.controls) if c.widget != "empty"]
+              out = []
+              for r in range(4):
+                  row = [i for i in idx if i // 4 == r]
+                  if not row:
+                      continue
+                  total = len(row) * gen_ui.SLOT_W + (len(row) - 1) * GRID_GAP
+                  x0 = (gen_ui.SCREEN_W - total) // 2
+                  for j, i in enumerate(row):
+                      out.append((i, x0 + j * (gen_ui.SLOT_W + GRID_GAP), ROWS_Y[r]))
+              return out
+
+
+          DEFS = {}        # parameter name -> component definition used on the ARP page (for the lane pages' extra slots)
+
+
+          def bar_def(lane):
+              return "bar " + lane.lower()
+
+
+          def build_tui(*args, **kwargs):
+              """As gen_ui, plus a Dark copy of every control definition, the Theme choices, the step bars / pads, and the
+              function keys (the lanes are sub-tabs)."""
+              tui = _orig_build_tui(*args, **kwargs)
+              defs = get_key(get_key(get_key(tui, "pageData"), "componentDefinitions"), "localComponentDefinitions")
+              light, dark = THEMES["Light"], THEMES["Dark"]
+              swap = {light["labelText"]: dark["labelText"], light["labelMuted"]: dark["labelMuted"]}
+              swap.update({k + ".png": DARK_PREFIX + k + ".png" for k in DARK_KIT})
+              for d in list(defs):
+                  key = get_key(d, "key")
+                  if key in THEMED_SKIP:
+                      continue
+                  defs.append(gen_ui.obj(("key", dark_name(key)), ("value", recolour(get_key(d, "value"), swap))))
+              for lane in LANE_ORDER:
+                  defs.append(gen_ui.obj(("key", bar_def(lane)), ("value", step_component(lane))))
+              pd = get_key(tui, "pageData")
+              repl = get_key(pd, "replacementStrings") if any(k == "replacementStrings" for k, _ in pd) else None
+              if repl is not None and not any(get_key(r, "key") == handle("Theme") for r in repl):
+                  repl.append(gen_ui.obj(("key", handle("Theme")), ("value", list(THEME_ORDER))))
+              tabs = get_key(pd, "tabs")
+              for i, t in enumerate(tabs):
+                  fk, sk = FN_KEYS[get_key(t, "tabName")]
+                  tabs[i] = set_key(set_key(t, "fnKeyIndex", fk), "fnKeySubIndex", sk)
+              return tui
+
+
+          def set_key(o, key, value):
+              return gen_ui.Obj((k, value if k == key else v) for k, v in o)
+
+
+          def argb_hex(rgb, a=255):
+              return "%02x%02x%02x%02x" % (a, rgb[0], rgb[1], rgb[2])
+
+
+          def step_component(lane):
+              """A step of a lane: a vertical bar (Knob film strip, vertical drag, like the Filth FX ribbons), or on STEPS a
+              pad (Button, toggles). Focus outline in the lane's colour; a tap focuses it for the Q-Links, a double tap
+              opens the value overlay."""
+              prefix, _p0, lo, hi, frames, bip, _seg, group, _help = LANE_INFO[lane]
+              colour = argb_hex(GROUP_COLOURS[group])
+              focus = gen_ui.entry("focus", "Focus", gen_ui.focus_data(colour), "0 0 %d %d" % (COL_W, BAR_H),
+                                   "No", "Show", "WhenFocussed")
+              if lane == "STEPS":
+                  pad = gen_ui.entry("pad", "Button", gen_ui.button_data("arp_pad_on.png", "arp_pad_off.png", 1, 1),
+                                     "0 0 %d %d" % (COL_W, BAR_H), "No", "Show", "Always")
+                  return gen_ui.component_definition(gen_ui.control_actions("knob overlay", double_click=False), [focus, pad],
+                                                     "00000000")
+              knob = gen_ui.entry("bar", "Knob", gen_ui.knob_filmstrip_data("arp_bar_%s.png" % lane.lower(), frames, "Vertical"),
+                                  "0 0 %d %d" % (COL_W, BAR_H), "No", "Show", "Always")
+              overlay = "knob overlay bipolar" if bip else "knob overlay"
+              return gen_ui.component_definition(gen_ui.control_actions(overlay), [focus, knob], "00000000")
+
+
+          def text_style(colour, height, style="Regular", just="left verticallyCentred"):
+              return gen_ui.obj(("version", 1),
+                                ("font", gen_ui.obj(("version", 1), ("name", gen_ui.FONT_NAME), ("style", style),
+                                                    ("height", float(height)))),
+                                ("colour", colour), ("justification", just), ("case", "Original"))
+
+
+          def image(name, img, bounds):
+              return gen_ui.entry(name, "Image", gen_ui.obj(("version", 2), ("imageType", "Regular"), ("colour", "0"),
+                                                            ("image", img)), bounds, "No", "Show", "Always")
+
+
+          def lane_entries(page):
+              lane = page.name
+              prefix, p0, lo, hi, frames, bip, _seg, group, _help = LANE_INFO[lane]
+              e = [image("lane title", "arp_title_%s.png" % lane.lower(), rect(*TITLE_IMG)),
+                   filmstrip("leds", "arp_leds_%d.png" % group, S * (S + 1), handle("LED State"), rect(X0, LED_Y, SPAN, LED_H))]
+              for s in range(S):
+                  name = "%s %d" % (prefix, s + 1)
+                  e.append(gen_ui.entry("step %d" % (s + 1), bar_def(lane), gen_ui.obj(("version", 1), ("handleName", "Data")),
+                                        rect(col_x(s), BAR_Y, COL_W, BAR_H), "Yes", "Hide", "Always",
+                                        remap=[("Data", handle(name))]))
+                  e.append(filmstrip("value %d" % (s + 1), "arp_num_%s.png" % lane.lower(), hi - lo + 1, handle(name),
+                                     rect(col_x(s), VAL_Y, COL_W, VAL_H)))
+              for name, x in LANE_SLOTS:
+                  e += themed_slot(name, DEFS[name], handle(name), x, LANE_SLOT_Y)
+              return e
+
+
+          def arp_lcd_entries():
+              x, y, w, h = ARP_LCD
+              span = 15 * SLED_P + SLED_W + 8
+              return [filmstrip("step leds", "arp_sleds.png", S * (S + 1), handle("LED State"),
+                                rect(SLED_X, y + (h - SLED_H) // 2, span, SLED_H)),
+                      filmstrip("note readout", "arp_notero.png", len(NOTE_READOUT), handle("Last Note"), rect(*NOTE_RO)),
+                      filmstrip("held readout", "arp_heldro.png", len(HELD_READOUT), handle("Held"), rect(*HELD_RO))]
+
+
+          def midi_ro_box():
+              x, y, w, h = MIDI_LCD
+              return x + 8, y + (h - 34) // 2, w - 16, 34
+
+
+          def tab_component(page, style):
+              """The page's slots (button names are painted in the background); on the lane pages the 16 steps (bars or
+              pads, their values, the step LEDs). The background is a two-frame strip (Light, Dark) bound to Theme, drawn
+              first, and every control slot is there once per theme."""
+              children = [filmstrip("background", page.background, len(THEME_ORDER), handle("Theme"),
+                                    rect(0, 0, gen_ui.SCREEN_W, gen_ui.SCREEN_H))]
+              if is_lane(page):
+                  children += lane_entries(page)
+              for i, x, y in slot_positions(page):
+                  ctl = page.controls[i]
+                  children += themed_slot(ctl.param.name, control_def(page, ctl), ctl.param.handle, x, y)
+              if page.name == "ARP":
+                  children += arp_lcd_entries()
+              if page.name == "SETTINGS":
+                  children += themed_slot("Theme", "radio2", handle("Theme"), THEME_SLOT[0], THEME_SLOT[1])
+                  children.append(filmstrip("midi readout", "arp_midiro.png", len(MIDI_READOUT), handle("MIDI Readout"),
+                                            rect(*midi_ro_box())))
+              return gen_ui.component_definition([], children, style["background"])
+
+
+          def qlink_groups(page):
+              """[(rect, [parameter names])] for a page: rows of four on ARP / SETTINGS, steps 1-4, 5-8, 9-12, 13-16 on lanes."""
+              out = []
+              if is_lane(page):
+                  prefix = LANE_INFO[page.name][0]
+                  for g in range(4):
+                      x = col_x(4 * g) - 3
+                      out.append((rect(x, BAR_Y - 3, 3 * COL_P + COL_W + 6, BAR_H + VAL_H + 10),
+                                  ["%s %d" % (prefix, 4 * g + c + 1) for c in range(4)]))
+                  return out
+              pad = gen_ui.QLINK_PAD
+              pos = slot_positions(page)
+              for y in sorted({p[2] for p in pos}):
+                  row = [p for p in pos if p[2] == y]
+                  xs = [p[1] for p in row]
+                  x, x2 = min(xs) - pad, max(xs) + gen_ui.SLOT_W + pad
+                  vpad = 3                               # the rows are 7 px apart: a 3 px rim keeps the rectangles apart
+                  r = rect(max(x, 2), max(y - vpad, 2), min(x2, gen_ui.SCREEN_W - 2) - max(x, 2),
+                           gen_ui.SLOT_H + 2 * vpad - (max(y - vpad, 2) - (y - vpad)))
+                  out.append((r, [page.controls[p[0]].param.name for p in row]))
+              return out
+
+
+          def qlink_rects(page, groups="rows"):
+              return [r for r, _names in qlink_groups(page)]
+
+
+          # Program (Track) Q-Link mode, by knob number: 13-16 top row ... 1-4 bottom row
+          PROGRAM_QLINKS = {
+              13: "Rate", 14: "Order", 15: "Octaves", 16: "Length",
+              9: "Restart", 10: "Cycle", 11: "Hold", 12: "Swing",
+              5: "Root", 6: "Scale", 7: "Transpose", 8: "Gate",
+              1: "Motif", 2: "Motif Flip", 3: "Rests", 4: "Vel Mode",
+          }
+
+
+          def build_qlinks(pages, params, groups="rows"):
+              entries = []
+              for page in pages:
+                  qmap = {}
+                  for r, (_rect, names) in enumerate(qlink_groups(page)):
+                      for c, name in enumerate(names):
+                          qmap[13 + c - 4 * r] = param_index(name)
+                  fk, sk = FN_KEYS[page.name]
+                  entries.append(gen_ui.obj(("Tab", fk + 1), ("SubTab", sk + 1), ("Bank Direction", "RowTopDown"),
+                                            ("Q-Links", gen_ui.Obj(("Q-Link %d" % q, qmap.get(q, -1)) for q in range(1, 17)))))
+              program = gen_ui.Obj(("Q-Link %d" % q, param_index(PROGRAM_QLINKS[q])) for q in range(1, 17))
+              return gen_ui.obj(("version", 4),
+                                ("info", gen_ui.obj(("version", 1), ("type", "CompleteDescription"))),
+                                ("Screen Mode Q-Links", gen_ui.obj(("version", 4), ("map", entries))),
+                                ("Program Mode Q-Links", program))
+
+
+          # --------------------------------------------------------------------------------------------
+          # Images: bars, pads, values, LEDs, lane titles, readouts
+          # --------------------------------------------------------------------------------------------
+          def render_bar(lane, frame):
+              """One frame of a lane's bar: a sunken track, lit from the bottom (or from the centre line for the bipolar
+              lanes) in the lane's colour; LENGTH and RATCH lit as blocks."""
+              _prefix, _p0, lo, hi, frames, bip, seg, group, _help = LANE_INFO[lane]
+              col = GROUP_COLOURS[group]
+              w, h = COL_W, BAR_H
+              c = K.Canvas(w, h)
+              rad = 7.0
+              K.rrect(c, 1, 1, w - 2, h - 2, rad, K.vgrad(1, h - 1, (10, 11, 15, 255), (24, 26, 32, 255)))
+              K.rrect(c, 1, 1, w - 2, 8, rad, K.vgrad(1, 9, (0, 0, 0, 130), (0, 0, 0, 0)))
+              K.rrect_outline(c, 1, 1, w - 2, h - 2, rad, 1.0, (6, 7, 10, 230))
+              t = frame / float(frames - 1)
+              ix, iw = 6, w - 12
+              top, bottom = 6, h - 6
+              inner = bottom - top
+              lit = mixc(col, (255, 255, 255), 0.22)
+              deep = mixc(col, (16, 17, 21), 0.35)
+
+              def fill(y0, y1):
+                  if y1 - y0 < 1:
+                      return
+                  K.rrect(c, ix, y0, iw, y1 - y0, 4.0, K.vgrad(y0, y1, lit + (255,), deep + (255,)))
+                  K.rrect(c, ix, y0, iw, min(3, y1 - y0), 1.5, (255, 255, 255, 70))
+              if seg:
+                  n = seg
+                  lit_n = int(round(t * (n - 1))) + 1
+                  gap = 4
+                  bh = (inner - (n - 1) * gap) / float(n)
+                  for k in range(n):
+                      y1 = bottom - k * (bh + gap)
+                      y0 = y1 - bh
+                      if k < lit_n:
+                          fill(y0, y1)
+                      else:
+                          K.rrect(c, ix, y0, iw, bh, 4.0, (255, 255, 255, 14))
+              elif bip:
+                  mid = top + inner / 2.0
+                  K.rrect(c, ix - 2, mid - 1, iw + 4, 2, 1.0, (255, 255, 255, 60))
+                  v = (t - 0.5) * 2.0
+                  if v > 0:
+                      fill(mid - v * inner / 2.0, mid - 1)
+                  elif v < 0:
+                      fill(mid + 1, mid - v * inner / 2.0)
+              else:
+                  fill(bottom - max(4.0, t * inner), bottom)
+              return c
+
+
+          def render_pad(on):
+              w, h = COL_W, BAR_H
+              c = K.Canvas(w, h)
+              rad = 7.0
+              col = GROUP_COLOURS[0]
+              if on:
+                  edge_col = mixc(col, (16, 17, 21), 0.45)
+                  mid_col = mixc(col, (255, 255, 255), 0.18)
+                  cx, cy = w / 2.0, h / 2.0
+
+                  def glow(px, py):
+                      d = min(1.0, math.hypot((px - cx) / (w * 0.7), (py - cy) / (h * 0.62)))
+                      tt = d * d
+                      return tuple(int(mid_col[i] + (edge_col[i] - mid_col[i]) * tt) for i in range(3)) + (255,)
+                  K.rrect(c, 1, 1, w - 2, h - 2, rad, glow)
+                  K.rrect(c, 1, 1, w - 2, 8, rad, K.vgrad(1, 9, (255, 255, 255, 70), (255, 255, 255, 0)))
+              else:
+                  K.rrect(c, 1, 1, w - 2, h - 2, rad, K.vgrad(1, h - 1, (10, 11, 15, 255), (24, 26, 32, 255)))
+                  K.rrect(c, 1, 1, w - 2, 8, rad, K.vgrad(1, 9, (0, 0, 0, 130), (0, 0, 0, 0)))
+                  K.rrect(c, 6, h - 5, w - 12, 1.5, 0.75, (255, 255, 255, 20))
+              K.rrect_outline(c, 1, 1, w - 2, h - 2, rad, 1.0, (6, 7, 10, 230))
+              return c
+
+
+          def value_text(lane, v):
+              if lane == "STEPS":
+                  return "ON" if v else "OFF"
+              if LANE_INFO[lane][5]:
+                  return "%+d" % v if v else "0"
+              if lane == "GATE":
+                  return "%d%%" % v
+              return "%d" % v
+
+
+          def text_frame(w, h, key, rgb, align="centre", x=0):
+              """A transparent w x h frame with a text mask centred (or left-aligned at x) and vertically centred on its ink."""
+              frame = [bytearray(w * 4) for _ in range(h)]
+              top, bottom = ink_rows(key)
+              tw, _th, base = text_size(key)
+              x0 = int(round(w / 2.0 - tw / 2.0)) if align == "centre" else x
+              blend_text(frame, key, x0, int(round(h / 2.0 - (top + bottom) / 2.0)) - base, rgb, alpha_rows=True)
+              return frame
+
+
+          def make_strip(path, w, h, keys, rgb):
+              rows = []
+              for key in keys:
+                  rows += text_frame(w, h, key, rgb)
+              write_png_rgba(path, w, rows)
+
+
+          def make_leds(path, pitch, lw, lh, col):
+              """Frame f = (Length - 1) * 17 + playhead: the steps inside the pattern glow faintly, the playing step is lit."""
+              span = 15 * pitch + lw + 8
+              c = K.Canvas(span, lh * S * (S + 1))
+              for f in range(S * (S + 1)):
+                  length, head = f // (S + 1) + 1, f % (S + 1)
+                  y = f * lh
+                  for s in range(S):
+                      x = s * pitch + 4
+                      if head == s + 1:
+                          K.rrect(c, x - 3, y, lw + 6, lh, 4.0, col + (90,))
+                          K.rrect(c, x, y + 2, lw, lh - 4, 2.5, mixc(col, (255, 255, 255), 0.45) + (255,))
+                      elif s < length:
+                          K.rrect(c, x, y + 3, lw, lh - 6, 2.0, col + (95,))
+                      else:
+                          K.rrect(c, x, y + 3, lw, lh - 6, 2.0, (255, 255, 255, 12))
+              write_png_rgba(path, c.w, c.rows())
+
+
+          def make_title(path, lane):
+              w, h = TITLE_IMG[2], TITLE_IMG[3]
+              frame = [bytearray(w * 4) for _ in range(h)]
+              head = txt("head", "LENGTH" if lane == "LENGTH" else {"RATCH": "RATCHET", "OCT": "OCTAVE", "VEL": "VELOCITY"}.get(lane, lane))
+              hw, _hh, hb = text_size(head)
+              blend_text(frame, head, 0, h - 8 - hb, GROUP_COLOURS[LANE_INFO[lane][7]], alpha_rows=True)
+              help_key = txt("cap", LANE_INFO[lane][8])
+              _w, _h, b = text_size(help_key)
+              blend_text(frame, help_key, hw + 22, h - 8 - b, MUTED_RGB, alpha_rows=True)
+              write_png_rgba(path, w, frame)
+
+
+          def make_images(out):
+              for lane in LANE_ORDER:
+                  _prefix, _p0, lo, hi, frames, bip, seg, group, _help = LANE_INFO[lane]
+                  if lane == "STEPS":
+                      write_png_rgba(os.path.join(out, "arp_pad_on.png"), COL_W, render_pad(True).rows())
+                      write_png_rgba(os.path.join(out, "arp_pad_off.png"), COL_W, render_pad(False).rows())
+                  else:
+                      strip = []
+                      for f in range(frames):
+                          strip += render_bar(lane, f).rows()
+                      write_png_rgba(os.path.join(out, "arp_bar_%s.png" % lane.lower()), COL_W, strip)
+                  make_strip(os.path.join(out, "arp_num_%s.png" % lane.lower()), COL_W, VAL_H,
+                             [txt("num", value_text(lane, v)) for v in range(lo, hi + 1)], READOUT_RGB)
+                  make_title(os.path.join(out, "arp_title_%s.png" % lane.lower()), lane)
+              for g, col in enumerate(GROUP_COLOURS):
+                  make_leds(os.path.join(out, "arp_leds_%d.png" % g), COL_P, COL_W - 8, LED_H, col)
+              make_leds(os.path.join(out, "arp_sleds.png"), SLED_P, SLED_W, SLED_H, GROUP_COLOURS[0])
+              make_strip(os.path.join(out, "arp_notero.png"), NOTE_RO[2], NOTE_RO[3], [txt("lcd", t) for t in NOTE_READOUT],
+                         READOUT_RGB)
+              make_strip(os.path.join(out, "arp_heldro.png"), HELD_RO[2], HELD_RO[3], [txt("lcd", t) for t in HELD_READOUT],
+                         READOUT_RGB)
+              _x, _y, w, h = midi_ro_box()
+              make_strip(os.path.join(out, "arp_midiro.png"), w, h, [txt("lcd", t) for t in MIDI_READOUT], READOUT_RGB)
+
+
+          # --------------------------------------------------------------------------------------------
+          # Page backgrounds
+          # --------------------------------------------------------------------------------------------
+          DARK_FILL = ((21, 24, 30, 255), (21, 24, 30, 255))
+
+
+          def dark_panel(rows, box, radius=12.0):
+              x, y, w, h = box
+              panel(rows, box, K.vgrad(y, y + h, DARK_FILL[0], DARK_FILL[1]), radius)
+
+
+          def caption_spots(page):
+              """[(text key, centre x, baseline y)] for the names under every segmented choice switch."""
+              spots = []
+              pos = {i: (x, y) for i, x, y in slot_positions(page)}
+              for i, ctl in enumerate(page.controls):
+                  if i not in pos or not control_def(page, ctl).startswith("radio"):
+                      continue
+                  x0, y0 = pos[i]
+                  width, xs = gen_ui.SEGMENTS[len(ctl.param.choices)]
+                  for choice, x in zip(ctl.param.choices, xs):
+                      spots.append((txt("cap", CAPTIONS.get(choice, choice.upper())), x0 + x + width / 2.0, y0 + SEG_Y + 56))
+              if page.name == "SETTINGS":                                                 # the Theme switch
+                  width, xs = gen_ui.SEGMENTS[2]
+                  for choice, x in zip(THEME_ORDER, xs):
+                      spots.append((txt("cap", CAPTIONS[choice]), THEME_SLOT[0] + x + width / 2.0, THEME_SLOT[1] + SEG_Y + 56))
+              return spots
+
+
+          def page_rows(page, w, h, seed):
+              rows = brushed_rows(w, h, seed)
+              if is_lane(page):
+                  dark_panel(rows, WELL)
+                  for s in range(S):                                                      # step numbers over the columns
+                      text_at(rows, txt("cap", "%d" % (s + 1)), col_x(s) + COL_W / 2.0, NUM_BASE, MUTED_RGB)
+              if page.name == "ARP":
+                  dark_panel(rows, ARP_LCD, 10.0)
+              if page.name == "SETTINGS":
+                  dark_panel(rows, MIDI_LCD, 10.0)
+              draw_logo_and_title(rows, w, h)
+              draw_captions(rows, page)
+              return rows
+
+
+          def make_dark_kit(out):
+              """The kit pieces that differ in the Dark theme, as dark_<name>.png (buttons are the same blue keys)."""
+              import tempfile
+              set_theme("Dark")
+              tmp = tempfile.mkdtemp()
+              K.render_kit(tmp, "silver", None, only=list(DARK_KIT), quiet=True)
+              for name in DARK_KIT:
+                  if not os.path.isfile(os.path.join(out, name + ".png")):      # only what the Light skin uses
+                      continue
+                  shutil.copy2(os.path.join(tmp, name + ".png"), os.path.join(out, DARK_PREFIX + name + ".png"))
+              shutil.rmtree(tmp)
+              set_theme("Light")
+
+
+          # --------------------------------------------------------------------------------------------
+          # The double-tap / Enter overlays (KnobOverlay, MenuOverlay) are full-screen components whose background
+          # gen_ui sets to the page colour; on the MPC that made them near-white. Keep them on the SDK's dark colour.
+          OVERLAY_BG = "ff1e1d1e"
+
+
+          def install_theme():
+              _overlay_component = gen_ui.overlay_component
+              gen_ui.overlay_component = lambda type_name, data, _bg: _overlay_component(type_name, data, OVERLAY_BG)
+              gen_ui.tab_component = tab_component
+              gen_ui.radio_component = radio_component
+              gen_ui.qlink_rects = qlink_rects
+              gen_ui.build_qlinks = build_qlinks
+              gen_ui.build_tui = build_tui
+              gen_ui.dump_json = dump_compact
+              set_theme("Light")
+              K.THEMES["silver"] = ACCENT
+              K.knob_static = knob_static
+              K.fader_cap = fader_cap
+              K.render_button = render_button
+
+
+          def main(argv):
+              global PARAMS
+              install_theme()
+              params = os.path.join(HERE, "build", "params.json")
+              ui = os.path.join(HERE, "ui.json")
+              out = os.path.join(HERE, "skins")
+              if not os.path.isfile(params):
+                  print("make_silver: build/params.json is missing. Run first:\n"
+                        '  python tools/build.py "plugins/Arp Seq" --target native')
+                  return 1
+              if os.path.isdir(out):
+                  shutil.rmtree(out)
+              os.makedirs(out)
+              PARAMS = gen_ui.ParamTable(gen_ui.load_params(params))
+              pages = gen_ui.load_ui(ui, PARAMS)[0]
+              for page in pages:
+                  if page.name == "ARP":
+                      for ctl in page.controls:
+                          DEFS[ctl.param.name] = ctl.definition
+              done = set()
+              for page in pages:
+                  if page.background in done:
+                      continue
+                  done.add(page.background)
+                  make_background(os.path.join(out, page.background), page)
+              make_images(out)
+              gen_ui.generate(params, ui, out, assets_dir=out, quiet=False, kit_cache=None)
+              make_dark_kit(out)                       # after generate: it removes kit files it does not reference
+              print("make_silver: wrote %s (%d files)" % (out, len(os.listdir(out))))
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main(sys.argv))
+          ASEOF
+      - name: First build (native) to list the parameters
+        run: python tools/build.py "plugins/Arp Seq" --target native
+      - name: Draw the skin (Light and Dark themes)
+        run: python "plugins/Arp Seq/make_silver.py"
+      - name: Build, validate, make MPC folder
+        run: python tools/build.py "plugins/Arp Seq"
+      - name: Add licence and README to the MPC folder
+        run: cp "plugins/Arp Seq/LICENSE.txt" "plugins/Arp Seq/README.md" "plugins/Arp Seq/build/"*VST*/
+      - name: Upload MPC plugin folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arp-Seq-MPC
+          path: plugins/Arp Seq/build/*VST*
+          if-no-files-found: error
