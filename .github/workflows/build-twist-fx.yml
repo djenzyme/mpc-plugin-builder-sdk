@@ -1,0 +1,3162 @@
+name: Build Twist FX
+
+# One-file setup: this workflow writes the whole Twist FX project (code, UI layout and the brushed
+# skin generator (Light silver / Dark gunmetal themes), which also draws the send bars, the macro wells,
+# the logo, title and button names) into
+# plugins/Twist FX/ on the build server, then builds and validates it.
+# It works with the SDK unpacked at the top of the repo, or with the SDK zip anywhere in the repo.
+# To change the plugin later, edit the file contents below.
+
+# Runs when this file changes (each plugin's workflow holds its whole project, so a push that
+# changes another plugin does not rebuild this one), or from the Run workflow button.
+on:
+  push:
+    paths:
+      - ".github/workflows/build-twist-fx.yml"
+  workflow_dispatch:   # lets you press "Run workflow" from the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unpack the SDK if the repo holds it as a zip
+        shell: python
+        run: |
+          import os, shutil, sys, zipfile
+          if os.path.isfile("tools/build.py"):
+              print("SDK is unpacked in the repo")
+              sys.exit(0)
+          for d, subdirs, names in os.walk('.'):
+              subdirs[:] = [s for s in subdirs if s != '.git']
+              for n in names:
+                  if not n.lower().endswith('.zip'):
+                      continue
+                  with zipfile.ZipFile(os.path.join(d, n)) as z:
+                      hit = [m for m in z.namelist() if m.endswith('tools/build.py') and '__MACOSX' not in m]
+                      if not hit:
+                          continue
+                      prefix = hit[0][:-len('tools/build.py')]
+                      z.extractall('_sdk')
+                  src = os.path.join('_sdk', prefix)
+                  for item in os.listdir(src):
+                      if not os.path.exists(item):
+                          shutil.move(os.path.join(src, item), item)
+                  print('SDK unpacked from', os.path.join(d, n))
+                  sys.exit(0)
+          sys.exit("No SDK found: put the MPC SDK (unpacked, or its zip) in the repo.")
+      - name: Write plugin files
+        run: |
+          set -e
+          mkdir -p "plugins/Twist FX"
+          cd "plugins/Twist FX"
+          mkdir -p "$(dirname "plugin.json")"
+          cat > "plugin.json" <<'TWEOF'
+          {
+            "name": "Twist FX",
+            "manufacturer": "gltchsqnz",
+            "version": "2.0.1",
+            "format": "vst2",
+            "kind": "effect",
+            "uid": "GTwx",
+            "numInputs": 2,
+            "numOutputs": 2,
+            "category": "Effect",
+            "shortName": "Twist FX",
+            "knobs": [
+              {
+                "parameter": 3,
+                "label": "Macro 1"
+              },
+              {
+                "parameter": 4,
+                "label": "Macro 2"
+              },
+              {
+                "parameter": 5,
+                "label": "Macro 3"
+              }
+            ],
+            "shiftKnobs": [
+              {
+                "parameter": 6,
+                "label": "Macro 4"
+              },
+              {
+                "parameter": 7,
+                "label": "Macro 5"
+              },
+              {
+                "parameter": 8,
+                "label": "Macro 6"
+              }
+            ],
+            "file32": "VST/twist-fx-arm32.so",
+            "file64": "VST/twist-fx-arm64.so",
+            "description": "Multi-effect driven by 8 assignable super-macros: each macro pushes up to 4 effects from a pool of 16 (filters, comb, drive, crush, tape, chorus, flanger, phaser, ring mod, frequency shifter, stretch, stutter, delay, reverb, width), with a lesser knob for each effect's main control.",
+            "author": "gltchsqnz",
+            "url": "",
+            "license": "MIT"
+          }
+          TWEOF
+          mkdir -p "$(dirname "ui.json")"
+          cat > "ui.json" <<'TWEOF'
+          {
+            "kit": "silver",
+            "qlinkGroups": "rows",
+            "style": {
+              "background": "ffc4c7cd",
+              "text": "ff16181b",
+              "muted": "ff3d4148"
+            },
+            "pages": [
+              {
+                "name": "MACROS",
+                "controls": [
+                  {
+                    "param": "Macro 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Macro 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Macro 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Macro 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Macro 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Macro 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Macro 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Macro 8",
+                    "widget": "knob"
+                  }
+                ],
+                "background": "tw_macros_bg.png"
+              },
+              {
+                "name": "MACRO 1",
+                "controls": [
+                  {
+                    "param": "M1 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M1 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M1 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M1 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M1 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M1 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M1 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M1 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 1",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 1",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "MACRO 2",
+                "controls": [
+                  {
+                    "param": "M2 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M2 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M2 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M2 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M2 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M2 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M2 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M2 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 2",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 2",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "MACRO 3",
+                "controls": [
+                  {
+                    "param": "M3 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M3 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M3 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M3 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M3 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M3 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M3 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M3 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 3",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 3",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "MACRO 4",
+                "controls": [
+                  {
+                    "param": "M4 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M4 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M4 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M4 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M4 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M4 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M4 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M4 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 4",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 4",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "MACRO 5",
+                "controls": [
+                  {
+                    "param": "M5 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M5 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M5 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M5 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M5 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M5 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M5 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M5 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 5",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 5",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "MACRO 6",
+                "controls": [
+                  {
+                    "param": "M6 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M6 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M6 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M6 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M6 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M6 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M6 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M6 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 6",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 6",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "MACRO 7",
+                "controls": [
+                  {
+                    "param": "M7 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M7 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M7 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M7 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M7 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M7 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M7 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M7 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 7",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 7",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "MACRO 8",
+                "controls": [
+                  {
+                    "param": "M8 Filter",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M8 Comb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M8 Mod",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M8 Tape",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M8 Stretch",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M8 Granular",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M8 Delay",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "M8 Reverb",
+                    "widget": "knob",
+                    "polarity": "unipolar"
+                  },
+                  {
+                    "param": "Macro 8",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Curve 8",
+                    "widget": "switch"
+                  }
+                ],
+                "background": "tw_macro_bg.png"
+              },
+              {
+                "name": "TONE",
+                "background": "tw_tone_bg.png",
+                "controls": [
+                  {
+                    "param": "Filter On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Filter Type",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Filter Reso",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Filter LFO",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Comb On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Comb Tune",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Comb Fdbk",
+                    "widget": "knob",
+                    "polarity": "bipolar"
+                  },
+                  {
+                    "param": "Comb Damp",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "MOTION",
+                "background": "tw_motion_bg.png",
+                "controls": [
+                  {
+                    "param": "Mod On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Mod Mode",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Mod Rate",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Mod Fdbk",
+                    "widget": "knob",
+                    "polarity": "bipolar"
+                  },
+                  {
+                    "param": "Tape On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Flutter",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Saturation",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Tape Age",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "TIME",
+                "background": "tw_time_bg.png",
+                "controls": [
+                  {
+                    "param": "Stretch On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Max Stretch",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Grain",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Freeze",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Gran On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Gran Size",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Gran Pitch",
+                    "widget": "knob",
+                    "polarity": "bipolar"
+                  },
+                  {
+                    "param": "Gran Spray",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "SPACE",
+                "background": "tw_space_bg.png",
+                "controls": [
+                  {
+                    "param": "Delay On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Delay Time",
+                    "widget": "knob",
+                    "overlay": "menu"
+                  },
+                  {
+                    "param": "Delay Fdbk",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Delay Tone",
+                    "widget": "knob",
+                    "polarity": "bipolar"
+                  },
+                  {
+                    "param": "Reverb On",
+                    "widget": "switch"
+                  },
+                  {
+                    "param": "Rev Decay",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Rev Damp",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Pre-Delay",
+                    "widget": "knob"
+                  }
+                ]
+              },
+              {
+                "name": "SETTINGS",
+                "controls": [
+                  {
+                    "param": "Mix",
+                    "widget": "knob"
+                  },
+                  {
+                    "param": "Output",
+                    "widget": "fader"
+                  }
+                ],
+                "background": "tw_set_bg.png"
+              }
+            ]
+          }
+          TWEOF
+          mkdir -p "$(dirname "README.md")"
+          cat > "README.md" <<'TWEOF'
+          # Twist FX
+
+          An MPC insert effect by gltchsqnz: 8 effects played through **8 macros**. Every macro has a send to every
+          effect, so one turn of a macro can bring in a little filter, a lot of reverb and some stretch at once.
+
+          ## How it works
+
+          - **8 effects**, each once, always in this order: Stretch, Filter, Comb, Tape, Mod, Granular, Delay, Reverb.
+            Each has an **On** switch and 3 settings. Off = bypassed, whatever the macros do.
+          - **Each macro has 8 sends** (0-100 %), one per effect, and a **Curve** (Lin, Exp = slow start, Log = fast start,
+            S). An effect's push is the sum of every macro's send x its curved position (capped at 100 %).
+          - The push brings the effect in: Filter sweeps (LP closes 20 kHz -> 200 Hz, HP opens 20 Hz -> 2.5 kHz, BP fades
+            in and moves 200 Hz -> 5 kHz), Comb / Mod / Tape / Granular fade in, Stretch fades in and slows down towards Max
+            Stretch, Delay and Reverb get that much send while the dry dips a little (their tails ring on after the macro
+            comes back).
+          - **At rest nothing runs**: an effect nobody pushes sleeps (after its tail), so with the macros at 0 the plugin
+            passes the audio untouched and costs almost no CPU. Stretch and Granular keep recording while asleep.
+
+          ## Pages
+
+          - **F1 MACROS**: the 8 macros (Q-Links 1-8); under each, its 8 sends as bars (F C M T S G D R).
+          - **F2 MACRO 1-4, F3 MACRO 5-8** (press the key again to step through them): the macro's 8 sends, the macro
+            itself and its Curve.
+          - **F4 TONE** (Filter, Comb) | **MOTION** (Mod, Tape), **F5 TIME** (Stretch, Granular) | **SPACE** (Delay, Reverb):
+            each effect's On switch and settings.
+          - **F6 SETTINGS**: Mix, Output, Theme (Light / Dark).
+          - MPC Sample (Knob FX): Macro 1-3, SHIFT Macro 4-6.
+
+          ## Effect settings
+
+          | Effect | Settings |
+          |---|---|
+          | Filter | Type (LP / BP / HP), Resonance, LFO (Off or a tempo division: swings the cutoff by up to 2.5 octaves x push) |
+          | Comb | Tune (30 Hz - 3 kHz), Feedback (+-, grows with the push), Damping |
+          | Mod | Mode (Chorus / Flanger / Phaser), Rate, Feedback (Flanger / Phaser) |
+          | Tape | Flutter, Saturation, Age (the push = wow) |
+          | Stretch | Max Stretch (2x-8x, pitch kept), Grain, Freeze |
+          | Granular | Size, Pitch (+-24 st), Spray (position, reverse, pan) |
+          | Delay | Time (tempo, ping-pong), Feedback, Tone |
+          | Reverb | Decay, Damping, Pre-Delay |
+
+          Tempo settings lock to the MPC's song position while it plays.
+
+          ## Presets
+
+          Twist, Dub Space, Tape Dreams, Metallic, Slow Motion, Granular Cloud, Filter Motion, Build Up, Init. Macros
+          start at 0, so a preset is dry until you turn them. Presets keep the Theme. Every macro of every preset is
+          balanced to a similar strength and level (measured).
+
+          After a preset or project load the plugin sends every value to the MPC again (the screen does not refresh by
+          itself), and for 2 s puts back any setting a late echo changes; the macros are free straight away.
+
+          ## Licence
+
+          See LICENSE.txt (MIT).
+          TWEOF
+          mkdir -p "$(dirname "LICENSE.txt")"
+          cat > "LICENSE.txt" <<'TWEOF'
+          Twist FX
+
+          MIT License
+
+          Copyright (c) 2026 gltchsqnz
+
+          Permission is hereby granted, free of charge, to any person obtaining a copy
+          of this software and associated documentation files (the "Software"), to deal
+          in the Software without restriction, including without limitation the rights
+          to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+          copies of the Software, and to permit persons to whom the Software is
+          furnished to do so, subject to the following conditions:
+
+          The above copyright notice and this permission notice shall be included in all
+          copies or substantial portions of the Software.
+
+          THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+          FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+          AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+          LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+          OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+          SOFTWARE.
+
+          ------------------------------------------------------------------------------
+
+          MPC Plugin SDK framework
+
+          The plugin is built on, and contains code from, the MPC Plugin SDK framework
+          (framework/ and framework/dsp/), which is MIT licensed:
+
+          MIT License
+
+          Copyright (c) 2026 inMusic Brands, Inc.
+
+          Permission is hereby granted, free of charge, to any person obtaining a copy
+          of this software and associated documentation files (the "Software"), to deal
+          in the Software without restriction, including without limitation the rights
+          to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+          copies of the Software, and to permit persons to whom the Software is
+          furnished to do so, subject to the following conditions:
+
+          The above copyright notice and this permission notice shall be included in all
+          copies or substantial portions of the Software.
+
+          THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+          FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+          AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+          LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+          OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+          SOFTWARE.
+
+          ------------------------------------------------------------------------------
+
+          Fonts
+
+          The text painted into the plugin's screens is pre-rendered from Poppins
+          (Copyright 2020 The Poppins Project Authors, https://github.com/itfoundry/Poppins),
+          licensed under the SIL Open Font License 1.1. No font files are included.
+
+          ------------------------------------------------------------------------------
+
+          Trademarks
+
+          "MPC" and "Akai Professional" are trademarks of inMusic Brands, Inc. "VST" is a
+          trademark of Steinberg Media Technologies GmbH. This plugin contains no code from
+          Steinberg's VST SDK.
+          gltchsqnz is not affiliated with or endorsed by any of these companies.
+          TWEOF
+          mkdir -p "$(dirname ".gitignore")"
+          cat > ".gitignore" <<'TWEOF'
+          build/
+          skins/
+          TWEOF
+          mkdir -p "$(dirname "src/TwistFX.cpp")"
+          cat > "src/TwistFX.cpp" <<'TWEOF'
+          // Twist FX - a multi-effect played through 8 super-macros, by gltchsqnz.
+          //
+          // 2.0.0: rebuilt smaller after 1.0.0 proved too heavy and confused the MPC (runtime renames, engine pickers).
+          //   * 8 fixed effects, each once, in a fixed order: Stretch, Filter, Comb, Tape, Mod, Granular, Delay, Reverb.
+          //     Each has an On switch and 3 settings. Off = bypassed and ignored by the macros.
+          //   * 8 macros (with a Curve each). Every macro has a send (0-100 %) to each effect; an effect's push is the sum of
+          //     send x curve(macro) over the macros, clamped to 1. The push brings the effect in (wet / depth / cutoff sweep /
+          //     send level, per effect).
+          //   * An effect nobody pushes sleeps (no processing once its tail has died), so the plugin costs ~nothing at rest.
+          //   * Fixed parameter names (nothing renamed at runtime); the plugin never writes its own parameters. After a
+          //     preset / project load it re-reports every value to the MPC (which does not redraw by itself) and guards
+          //     them for 2 s (2.0.1).
+
+          #include "mpc_plugin.h"
+          #include "TwistDsp.h"
+
+          #include <atomic>
+          #include <cmath>
+          #include <cstdio>
+          #include <cstring>
+          #include <functional>
+          #include <string>
+          #include <vector>
+
+          namespace {
+
+          constexpr int kMacros = 8;
+          enum Fx { fStretch = 0, fFilter, fComb, fTape, fMod, fGranular, fDelay, fReverb, kNumFx };   // = signal order
+          const char* const kFxName[kNumFx] = {"Stretch", "Filter", "Comb", "Tape", "Mod", "Granular", "Delay", "Reverb"};
+          const char* const kFxId[kNumFx] = {"stretch", "filter", "comb", "tape", "mod", "gran", "delay", "reverb"};
+
+          // Display / send order (MACRO pages, the MACROS bars): Filter, Comb, Mod, Tape, Stretch, Granular, Delay, Reverb.
+          const int kSendOrder[kNumFx] = {fFilter, fComb, fMod, fTape, fStretch, fGranular, fDelay, fReverb};
+
+          enum : int
+          {
+              kOutput = 0,                         // dB (parameter 0: harmless when the host nudges it)
+              kLoadMark,                           // hidden; written only by preset / project loads (Arp Seq's scheme)
+              kMix,                                // % wet
+              kMacro1,                             // 3..10 Macro 1-8
+              kCurve1 = kMacro1 + kMacros,         // 11..18 Curve 1-8
+              kSend1 = kCurve1 + kMacros,          // 19..82: macro m, send j (display order) = kSend1 + m * 8 + j
+              kFx1 = kSend1 + kMacros * kNumFx,    // 83..114: effect block b (display order) = kFx1 + b * 4: On, S1, S2, S3
+              kTheme = kFx1 + kNumFx * 4,          // 115
+              kNumParams
+          };
+          static_assert(kNumParams == 116, "parameter list changed");
+
+          inline int sendIndex(int m, int j) { return kSend1 + m * kNumFx + j; }
+          inline int fxIndex(int j, int k) { return kFx1 + j * 4 + k; }          // j = display order, k 0 On, 1-3 settings
+
+          const char* const kDivs[] = {"4 Bars", "2 Bars", "1 Bar", "1/2", "1/4", "1/4 D", "1/4 T", "1/8", "1/8 D", "1/8 T",
+                                       "1/16", "1/16 T", "1/32"};
+          constexpr int kNumDivs = 13;
+
+          std::vector<std::string> divChoices(bool withOff)
+          {
+              std::vector<std::string> v;
+              if (withOff) v.push_back("Off");
+              for (int i = 0; i < kNumDivs; ++i) v.push_back(kDivs[i]);
+              return v;
+          }
+
+          float applyCurve(int curve, float x)
+          {
+              x = twist::clampf(x, 0.0f, 1.0f);
+              switch (curve)
+              {
+                  case 1: return x * x;                                   // Exp: slow start
+                  case 2: return 1.0f - (1.0f - x) * (1.0f - x);          // Log: fast start
+                  case 3: return x * x * (3.0f - 2.0f * x);               // S-curve
+                  default: return x;
+              }
+          }
+
+          constexpr int kChunk = 256;
+
+          } // namespace
+
+          class TwistFX : public mpc::Plugin
+          {
+          public:
+              static mpc::PluginInfo makeInfo()
+              {
+                  mpc::PluginInfo i;
+                  i.name = "Twist FX";
+                  i.vendor = "gltchsqnz";
+                  i.uniqueId = MPC_FOURCC('G', 'T', 'w', 'x');   // must match "uid" in plugin.json
+                  i.version = 2010;                                // 2.0.1
+                  i.isInstrument = false;
+                  i.numInputs = 2;
+                  i.numOutputs = 2;
+                  return i;
+              }
+
+              TwistFX() : mpc::Plugin(makeInfo())
+              {
+                  using namespace mpc;
+                  char id[32], name[32];
+                  addParam(floatParam("output", "Output", -24.0f, 12.0f, 0.0f, "dB", 1));
+                  Param mark = intParam("loadmark", "Load Mark", 0, 1, 0);
+                  mark.automatable = false;
+                  addParam(mark);
+                  addParam(floatParam("mix", "Mix", 0.0f, 100.0f, 100.0f, "%", 0));
+                  for (int m = 0; m < kMacros; ++m)
+                  {
+                      std::snprintf(id, sizeof(id), "macro_%d", m + 1);
+                      std::snprintf(name, sizeof(name), "Macro %d", m + 1);
+                      addParam(floatParam(id, name, 0.0f, 100.0f, 0.0f, "%", 0));
+                  }
+                  for (int m = 0; m < kMacros; ++m)
+                  {
+                      std::snprintf(id, sizeof(id), "curve_%d", m + 1);
+                      std::snprintf(name, sizeof(name), "Curve %d", m + 1);
+                      addParam(choiceParam(id, name, {"Lin", "Exp", "Log", "S-Curve"}, 0));
+                  }
+                  for (int m = 0; m < kMacros; ++m)
+                      for (int j = 0; j < kNumFx; ++j)
+                      {
+                          const int fx = kSendOrder[j];
+                          std::snprintf(id, sizeof(id), "m%d_%s", m + 1, kFxId[fx]);
+                          std::snprintf(name, sizeof(name), "M%d %s", m + 1, kFxName[fx]);
+                          addParam(floatParam(id, name, 0.0f, 100.0f, 0.0f, "%", 0));
+                      }
+                  // effect blocks, display order: Filter, Comb, Mod, Tape, Stretch, Granular, Delay, Reverb
+                  addParam(boolParam("filter_on", "Filter On", true));
+                  addParam(choiceParam("filter_type", "Filter Type", {"LP", "BP", "HP"}, 0));
+                  addParam(floatParam("filter_reso", "Filter Reso", 0.0f, 100.0f, 30.0f, "%", 0));
+                  addParam(choiceParam("filter_lfo", "Filter LFO", divChoices(true), 0));
+
+                  addParam(boolParam("comb_on", "Comb On", true));
+                  addParam(logParam("comb_tune", "Comb Tune", 30.0f, 3000.0f, 220.0f, "Hz", 0));
+                  addParam(floatParam("comb_fdbk", "Comb Fdbk", -100.0f, 100.0f, 70.0f, "%", 0));
+                  addParam(floatParam("comb_damp", "Comb Damp", 0.0f, 100.0f, 30.0f, "%", 0));
+
+                  addParam(boolParam("mod_on", "Mod On", true));
+                  addParam(choiceParam("mod_mode", "Mod Mode", {"Chorus", "Flanger", "Phaser"}, 0));
+                  addParam(logParam("mod_rate", "Mod Rate", 0.05f, 5.0f, 0.4f, "Hz", 2));
+                  addParam(floatParam("mod_fdbk", "Mod Fdbk", -100.0f, 100.0f, 40.0f, "%", 0));
+
+                  addParam(boolParam("tape_on", "Tape On", true));
+                  addParam(floatParam("tape_flutter", "Flutter", 0.0f, 100.0f, 25.0f, "%", 0));
+                  addParam(floatParam("tape_sat", "Saturation", 0.0f, 100.0f, 30.0f, "%", 0));
+                  addParam(floatParam("tape_age", "Tape Age", 0.0f, 100.0f, 30.0f, "%", 0));
+
+                  addParam(boolParam("stretch_on", "Stretch On", true));
+                  addParam(floatParam("stretch_max", "Max Stretch", 2.0f, 8.0f, 4.0f, "x", 1));
+                  addParam(logParam("stretch_grain", "Grain", 20.0f, 500.0f, 100.0f, "ms", 0));
+                  addParam(boolParam("stretch_freeze", "Freeze", false));
+
+                  addParam(boolParam("gran_on", "Gran On", true));
+                  addParam(logParam("gran_size", "Gran Size", 10.0f, 500.0f, 80.0f, "ms", 0));
+                  addParam(intParam("gran_pitch", "Gran Pitch", -24, 24, 0, "st"));
+                  addParam(floatParam("gran_spray", "Gran Spray", 0.0f, 100.0f, 30.0f, "%", 0));
+
+                  addParam(boolParam("delay_on", "Delay On", true));
+                  addParam(choiceParam("delay_time", "Delay Time", divChoices(false), 8));          // 1/8 D
+                  addParam(floatParam("delay_fdbk", "Delay Fdbk", 0.0f, 100.0f, 45.0f, "%", 0));
+                  addParam(floatParam("delay_tone", "Delay Tone", -100.0f, 100.0f, -20.0f, "%", 0));
+
+                  addParam(boolParam("reverb_on", "Reverb On", true));
+                  addParam(logParam("reverb_decay", "Rev Decay", 0.2f, 20.0f, 2.5f, "s", 1));
+                  addParam(floatParam("reverb_damp", "Rev Damp", 0.0f, 100.0f, 40.0f, "%", 0));
+                  addParam(floatParam("reverb_predly", "Pre-Delay", 0.0f, 200.0f, 20.0f, "ms", 0));
+
+                  Param th = choiceParam("theme", "Theme", {"Light", "Dark"}, 1);     // screen theme, as every gltchsqnz plugin
+                  th.automatable = false;
+                  addParam(th);
+                  if (numParams() != kNumParams) mpc::log("TwistFX: parameter count mismatch (%d vs %d)", numParams(), (int)kNumParams);
+                  addPresets();
+              }
+
+              bool formatValue(int index, float plain, std::string& out) override
+              {
+                  if (index == fxIndex(1, 2) || index == fxIndex(2, 3) || index == fxIndex(6, 3))   // bipolar: + shown
+                  {
+                      char b[24];
+                      if (std::fabs(plain) < 0.5f) std::snprintf(b, sizeof(b), "0");          // the unit (%) is added by the host
+                      else std::snprintf(b, sizeof(b), "%+.0f", plain);
+                      out = b;
+                      return true;
+                  }
+                  return false;
+              }
+
+              void prepare(double sampleRate, int maxBlockSize) override
+              {
+                  (void)maxBlockSize;
+                  fs_ = (float)sampleRate;
+                  comb_.alloc(fs_); tape_.alloc(fs_); chorus_.alloc(fs_); flanger_.alloc(fs_);
+                  delay_.alloc(fs_); reverb_.alloc(fs_); stretch_.alloc(fs_); granular_.alloc(fs_);
+                  tape_.rng.seed(77u); granular_.rng.seed(0xBEEFu); filter_.rng.seed(991u);
+                  prepared_ = true;
+              }
+
+              // After prepare / resume and after every preset or state load: clear everything, all effects asleep.
+              void reset() override
+              {
+                  if (!prepared_) return;
+                  filter_.reset(); comb_.reset(); tape_.reset(); chorus_.reset(); flanger_.reset(); phaser_.reset();
+                  delay_.reset(); reverb_.reset(); stretch_.reset(); granular_.reset();
+                  for (int f = 0; f < kNumFx; ++f) { awake_[f] = false; push_[f] = 0.0f; quietFor_[f] = 0.0f; wasOn_[f] = true; }
+                  mixS_ = get(kMix) * 0.01f;
+                  outS_ = std::pow(10.0f, get(kOutput) / 20.0f);
+                  // The MPC does not redraw after a preset / project load (nor fill the send bars on a fresh insert): after
+                  // a load, and once after the first prepare, wait 0.3 s, then report every parameter (16 per 256
+                  // samples), and for 2 s put back any that a late echo changes (Life Seq / Arp Seq scheme; not the
+                  // macros, which you may well turn straight after picking a preset).
+                  const bool loaded = loadSeen_.exchange(false, std::memory_order_acq_rel);
+                  if (!loaded && !firstReset_) return;
+                  firstReset_ = false;
+                  quiet_ = (int)(0.3f * fs_);
+                  reportPos_ = 0;
+                  reportTimer_ = 0;
+                  for (int i = 0; i < kNumParams; ++i) guardVal_[i] = getNormalised(i);
+                  guard_ = (int)(2.0f * fs_);
+              }
+
+              void parameterChanged(int index, float) override
+              {
+                  if (index == kLoadMark) loadSeen_.store(true, std::memory_order_release);
+              }
+
+              void process(mpc::ProcessContext& ctx) override
+              {
+                  const int nf = ctx.numFrames;
+                  const int nIn = ctx.numInputs, nOut = mpc::clamp(ctx.numOutputs, 0, 2);
+                  if (!prepared_ || nOut <= 0) return;
+                  const mpc::Transport& t = ctx.transport;
+                  env_.fs = fs_;
+                  env_.bpm = (t.tempoValid && t.bpm > 1.0 && t.bpm < 999.0) ? (float)t.bpm : 120.0f;
+                  const bool locked = t.playing && t.ppqValid;
+                  if (loadSeen_.load(std::memory_order_acquire)) guard_ = 0;   // a newer load is arriving
+                  if (guard_ > 0) applyGuard(nf);
+                  reportAfterLoad(nf);
+
+                  // pushes: sum over macros of send x curve(macro), per effect; Off effects are out entirely
+                  float macro[kMacros];
+                  for (int m = 0; m < kMacros; ++m) macro[m] = applyCurve(getInt(kCurve1 + m), get(kMacro1 + m) * 0.01f);
+                  float target[kNumFx];
+                  bool on[kNumFx];
+                  for (int j = 0; j < kNumFx; ++j)
+                  {
+                      const int fx = kSendOrder[j];
+                      float sum = 0.0f;
+                      for (int m = 0; m < kMacros; ++m) sum += get(sendIndex(m, j)) * 0.01f * macro[m];
+                      on[fx] = getInt(fxIndex(j, 0)) != 0;
+                      target[fx] = on[fx] ? twist::clampf(sum, 0.0f, 1.0f) : 0.0f;
+                      if (on[fx] && !wasOn_[fx]) resetFx(fx);                    // switched back on: start clean
+                      wasOn_[fx] = on[fx];
+                      if (!on[fx]) { awake_[fx] = false; push_[fx] = 0.0f; }
+                      else if (target[fx] > 0.0f && !awake_[fx]) { awake_[fx] = true; quietFor_[fx] = 0.0f; wake(fx); }
+                  }
+                  readSettings();
+                  const float mixT = get(kMix) * 0.01f;
+                  const float outT = std::pow(10.0f, get(kOutput) / 20.0f);
+                  const float smA = 1.0f - std::exp(-(float)twist::kSub / (0.015f * fs_));
+
+                  for (int c0 = 0; c0 < nf; c0 += kChunk)
+                  {
+                      const int n = std::min(kChunk, nf - c0);
+                      for (int i = 0; i < n; ++i)
+                      {
+                          const float l = nIn > 0 && ctx.inputs[0] ? ctx.inputs[0][c0 + i] : 0.0f;
+                          const float r = nIn > 1 && ctx.inputs[1] ? ctx.inputs[1][c0 + i] : l;
+                          dryL_[i] = L_[i] = l; dryR_[i] = R_[i] = r;
+                      }
+                      for (int s0 = 0; s0 < n; s0 += twist::kSub)
+                      {
+                          const int m = std::min(twist::kSub, n - s0);
+                          const double dtBeats = (double)(c0 + s0) / fs_ * env_.bpm / 60.0;
+                          env_.locked = locked;
+                          env_.ppq = t.ppqPos + dtBeats;
+                          env_.freePpq = freeBeat_ + dtBeats;
+                          for (int fx = 0; fx < kNumFx; ++fx)
+                          {
+                              if (!on[fx]) continue;
+                              float* l = L_ + s0;
+                              float* r = R_ + s0;
+                              if (!awake_[fx])
+                              {
+                                  if (fx == fStretch) stretch_.idle(l, r, m);
+                                  else if (fx == fGranular) granular_.idle(l, r, m);
+                                  continue;
+                              }
+                              push_[fx] += (target[fx] - push_[fx]) * smA;
+                              if (target[fx] <= 0.0f && push_[fx] < 1e-4f) push_[fx] = 0.0f;
+                              runFx(fx, l, r, m);
+                          }
+                      }
+                      for (int i = 0; i < n; ++i)
+                      {
+                          mixS_ += (mixT - mixS_) * 0.002f;
+                          outS_ += (outT - outS_) * 0.002f;
+                          float l = (dryL_[i] + (L_[i] - dryL_[i]) * mixS_) * outS_;
+                          float r = (dryR_[i] + (R_[i] - dryR_[i]) * mixS_) * outS_;
+                          if (!std::isfinite(l) || !std::isfinite(r)) { blown_ = true; l = r = 0.0f; }
+                          if (std::fabs(l) < 1e-20f) l = 0.0f;                       // no denormal tails out of the plugin
+                          if (std::fabs(r) < 1e-20f) r = 0.0f;
+                          ctx.outputs[0][c0 + i] = twist::clampf(l, -4.0f, 4.0f);
+                          if (nOut > 1) ctx.outputs[1][c0 + i] = twist::clampf(r, -4.0f, 4.0f);
+                      }
+                  }
+                  // sleep: an effect with no push goes to sleep once its tail is gone (inserts: at once; Delay / Reverb /
+                  // Comb: after 0.25 s below -100 dB of wet)
+                  const float blockSec = (float)nf / fs_;
+                  for (int fx = 0; fx < kNumFx; ++fx)
+                  {
+                      if (!awake_[fx] || target[fx] > 0.0f || push_[fx] > 0.0f) { quietFor_[fx] = 0.0f; continue; }
+                      const bool tail = fx == fDelay || fx == fReverb || fx == fComb;
+                      if (!tail || tailPeak_[fx] < 1e-5f) quietFor_[fx] += blockSec;
+                      else quietFor_[fx] = 0.0f;
+                      if (!tail || quietFor_[fx] > 0.25f) awake_[fx] = false;
+                      tailPeak_[fx] = 0.0f;
+                  }
+                  freeBeat_ += (double)nf / fs_ * env_.bpm / 60.0;
+                  if (freeBeat_ > 1.0e6) freeBeat_ = 0.0;
+                  if (blown_) { blown_ = false; for (int fx = 0; fx < kNumFx; ++fx) resetFx(fx); }
+              }
+
+          private:
+              struct Settings { float s[3] = {0, 0, 0}; };
+
+              void reportAfterLoad(int n)
+              {
+                  if (reportPos_ >= kNumParams) return;
+                  if (quiet_ > 0) { quiet_ = std::max(0, quiet_ - n); return; }
+                  reportTimer_ += n;
+                  if (reportTimer_ < kTick) return;
+                  reportTimer_ = 0;
+                  for (int k = 0; k < kBatch && reportPos_ < kNumParams; ++k, ++reportPos_)
+                      if (reportPos_ != kLoadMark) notifyHostParameterChanged(reportPos_);
+              }
+
+              void applyGuard(int n)
+              {
+                  guard_ = std::max(0, guard_ - n);
+                  for (int i = 0; i < kNumParams; ++i)
+                  {
+                      if (i == kLoadMark || (i >= kMacro1 && i < kMacro1 + kMacros)) continue;   // macros respond at once
+                      if (std::fabs(getNormalised(i) - guardVal_[i]) > 1e-6f)
+                      {
+                          setNormalised(i, guardVal_[i]);
+                          notifyHostParameterChanged(i);
+                      }
+                  }
+              }
+
+              // settings 0..1 for the engines (once per block)
+              void readSettings()
+              {
+                  // Filter: type, reso, LFO
+                  set_[fFilter].s[0] = ((float)getInt(fxIndex(0, 1)) + 0.5f) / 3.0f;
+                  set_[fFilter].s[1] = get(fxIndex(0, 2)) * 0.01f;
+                  set_[fFilter].s[2] = ((float)getInt(fxIndex(0, 3)) + 0.5f) / (float)(kNumDivs + 1);
+                  // Comb: tune as 0..1 of its log range, feedback -1..1, damping
+                  set_[fComb].s[0] = std::log(get(fxIndex(1, 1)) / 30.0f) / std::log(100.0f);
+                  set_[fComb].s[1] = get(fxIndex(1, 2)) * 0.01f;
+                  set_[fComb].s[2] = get(fxIndex(1, 3)) * 0.01f;
+                  // Mod: mode, rate Hz, feedback -1..1
+                  set_[fMod].s[0] = (float)getInt(fxIndex(2, 1));
+                  set_[fMod].s[1] = get(fxIndex(2, 2));
+                  set_[fMod].s[2] = get(fxIndex(2, 3)) * 0.01f;
+                  // Tape
+                  for (int k = 0; k < 3; ++k) set_[fTape].s[k] = get(fxIndex(3, k + 1)) * 0.01f;
+                  // Stretch: max ratio, grain ms, freeze
+                  set_[fStretch].s[0] = get(fxIndex(4, 1));
+                  set_[fStretch].s[1] = get(fxIndex(4, 2));
+                  set_[fStretch].s[2] = (float)getInt(fxIndex(4, 3));
+                  // Granular: size ms, pitch st, spray
+                  set_[fGranular].s[0] = get(fxIndex(5, 1));
+                  set_[fGranular].s[1] = get(fxIndex(5, 2));
+                  set_[fGranular].s[2] = get(fxIndex(5, 3)) * 0.01f;
+                  // Delay: division, feedback, tone -1..1
+                  set_[fDelay].s[0] = ((float)getInt(fxIndex(6, 1)) + 0.5f) / (float)kNumDivs;
+                  set_[fDelay].s[1] = get(fxIndex(6, 2)) * 0.01f;
+                  set_[fDelay].s[2] = get(fxIndex(6, 3)) * 0.01f;
+                  // Reverb: decay s, damping, pre-delay ms
+                  set_[fReverb].s[0] = get(fxIndex(7, 1));
+                  set_[fReverb].s[1] = get(fxIndex(7, 2)) * 0.01f;
+                  set_[fReverb].s[2] = get(fxIndex(7, 3));
+              }
+
+              void runFx(int fx, float* L, float* R, int n)
+              {
+                  const float p = push_[fx];
+                  const Settings& st = set_[fx];
+                  twist::Ctl c;
+                  switch (fx)
+                  {
+                      case fFilter:
+                          c.u = p; c.p[0] = st.s[0]; c.p[1] = st.s[1]; c.p[2] = st.s[2];
+                          filter_.run(L, R, n, c, env_);
+                          break;
+                      case fComb:
+                      {
+                          // feedback grows with the push (60 % -> 100 % of the setting); wet = 75 % x push
+                          const float fb = st.s[1] * (0.6f + 0.4f * p);
+                          c.u = st.s[0]; c.d = 0.0f; c.p[0] = 0.5f + 0.5f * fb; c.p[1] = st.s[2]; c.p[2] = 0.75f * p;
+                          comb_.run(L, R, n, c, env_);
+                          peak(fx, L, R, n, p);
+                          break;
+                      }
+                      case fTape:
+                          c.u = p; c.p[0] = st.s[0]; c.p[1] = st.s[1]; c.p[2] = st.s[2];
+                          tape_.run(L, R, n, c, env_);
+                          break;
+                      case fMod:
+                      {
+                          const int mode = (int)st.s[0];
+                          if (mode == 0)
+                          {   // chorus: rate, 3 voices, up to 60 % wet
+                              c.u = p; c.p[0] = std::log(st.s[1] / 0.05f) / std::log(100.0f); c.p[1] = 0.5f; c.p[2] = 0.6f;
+                              chorus_.run(L, R, n, c, env_);
+                          }
+                          else if (mode == 1)
+                          {
+                              c.u = p; c.p[0] = std::log(st.s[1] / 0.02f) / std::log(250.0f); c.p[1] = 0.5f + 0.5f * st.s[2]; c.p[2] = 1.0f;
+                              flanger_.run(L, R, n, c, env_);
+                          }
+                          else
+                          {
+                              c.u = p; c.p[0] = std::log(st.s[1] / 0.02f) / std::log(250.0f); c.p[1] = 0.5f + 0.5f * st.s[2]; c.p[2] = 0.5f;
+                              phaser_.run(L, R, n, c, env_);
+                          }
+                          break;
+                      }
+                      case fStretch:
+                      {
+                          const float ratio = 1.0f + (st.s[0] - 1.0f) * p;
+                          c.u = (ratio - 1.0f) / 7.0f;
+                          c.p[0] = std::log(st.s[1] / 20.0f) / std::log(25.0f);
+                          c.p[1] = st.s[2] > 0.5f ? 1.0f : 0.0f;
+                          c.p[2] = twist::smoothstep(p / 0.2f);
+                          stretch_.run(L, R, n, c, env_);
+                          break;
+                      }
+                      case fGranular:
+                          c.u = p; c.d = 0.0f;
+                          c.p[0] = std::log(st.s[0] / 10.0f) / std::log(50.0f);
+                          c.p[1] = 0.5f + st.s[1] / 48.0f;
+                          c.p[2] = st.s[2];
+                          granular_.run(L, R, n, c, env_);
+                          break;
+                      case fDelay:
+                          c.u = p; c.d = 0.0f; c.p[0] = st.s[0]; c.p[1] = st.s[1]; c.p[2] = 0.5f + 0.5f * st.s[2];
+                          tapPrep(L, R, n);
+                          delay_.run(L, R, n, c, env_);
+                          tapPeak(fx, L, R, n);
+                          break;
+                      case fReverb:
+                          c.u = p; c.d = 0.0f;
+                          c.p[0] = std::log(st.s[0] / 0.2f) / std::log(100.0f);
+                          c.p[1] = st.s[1];
+                          c.p[2] = st.s[2] / 200.0f;
+                          tapPrep(L, R, n);
+                          reverb_.run(L, R, n, c, env_);
+                          tapPeak(fx, L, R, n);
+                          break;
+                      default: break;
+                  }
+              }
+
+              // wet level of a send effect, for the sleep decision
+              void tapPrep(const float* L, const float* R, int n) { for (int i = 0; i < n; ++i) { tL_[i] = L[i]; tR_[i] = R[i]; } }
+              void tapPeak(int fx, const float* L, const float* R, int n)
+              {
+                  float pk = tailPeak_[fx];
+                  for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(L[i] - tL_[i]), std::fabs(R[i] - tR_[i])));
+                  tailPeak_[fx] = pk;
+              }
+              void peak(int fx, const float* L, const float* R, int n, float p)
+              {
+                  (void)L; (void)R; (void)n;
+                  tailPeak_[fx] = std::max(tailPeak_[fx], p);                    // comb's wet is gone when its push is
+              }
+
+              void wake(int fx)
+              {
+                  switch (fx)
+                  {
+                      case fFilter: filter_.reset(); break;
+                      case fTape: tape_.reset(); break;
+                      case fMod: chorus_.reset(); flanger_.reset(); phaser_.reset(); break;
+                      case fComb: comb_.reset(); break;
+                      default: break;              // Stretch / Granular kept recording; Delay / Reverb decayed to silence
+                  }
+              }
+
+              void resetFx(int fx)
+              {
+                  switch (fx)
+                  {
+                      case fFilter: filter_.reset(); break;
+                      case fComb: comb_.reset(); break;
+                      case fTape: tape_.reset(); break;
+                      case fMod: chorus_.reset(); flanger_.reset(); phaser_.reset(); break;
+                      case fStretch: stretch_.reset(); break;
+                      case fGranular: granular_.reset(); break;
+                      case fDelay: delay_.reset(); break;
+                      case fReverb: reverb_.reset(); break;
+                      default: break;
+                  }
+                  awake_[fx] = false; push_[fx] = 0.0f;
+              }
+
+              // ---- presets ------------------------------------------------------------------------------
+              std::vector<float> baseValues()
+              {
+                  std::vector<float> v((size_t)kTheme);            // presets stop before Theme: a preset keeps the theme
+                  for (int i = 0; i < kTheme; ++i) v[(size_t)i] = param(i).def;
+                  return v;
+              }
+              void addPresets();                                    // TwistPresets.h
+
+              float fs_ = 44100.0f;
+              bool prepared_ = false, blown_ = false;
+              static constexpr int kBatch = 16, kTick = 256;
+              std::atomic<bool> loadSeen_{false};
+              bool firstReset_ = true;
+              int quiet_ = 0, reportPos_ = kNumParams, reportTimer_ = 0, guard_ = 0;
+              float guardVal_[kNumParams] = {};
+              twist::FilterEng filter_;
+              twist::CombEng comb_;
+              twist::TapeEng tape_;
+              twist::ChorusEng chorus_;
+              twist::FlangerEng flanger_;
+              twist::PhaserEng phaser_;
+              twist::StretchEng stretch_;
+              twist::GranularEng granular_;
+              twist::DelayEng delay_;
+              twist::ReverbEng reverb_;
+              Settings set_[kNumFx];
+              bool awake_[kNumFx] = {false};
+              bool wasOn_[kNumFx] = {true, true, true, true, true, true, true, true};
+              float push_[kNumFx] = {0};
+              float quietFor_[kNumFx] = {0};
+              float tailPeak_[kNumFx] = {0};
+              twist::Env env_;
+              double freeBeat_ = 0.0;
+              float mixS_ = 1.0f, outS_ = 1.0f;
+              float L_[kChunk], R_[kChunk], dryL_[kChunk], dryR_[kChunk];
+              float tL_[twist::kSub], tR_[twist::kSub];
+          };
+
+          #include "TwistPresets.h"
+
+          MPC_PLUGIN_ENTRY(TwistFX)
+          TWEOF
+          mkdir -p "$(dirname "src/TwistDsp.h")"
+          cat > "src/TwistDsp.h" <<'TWEOF'
+          // Twist FX - the effects. Each is a small stereo processor run on sub-blocks of up to kSub frames. Controls
+          // arrive once per sub-block (smoothed by the caller) in a Ctl: u = the effect's push (sum of the macro sends,
+          // 0..1) or its main value, p[0..2] = settings 0..1 (see TwistFX.cpp for what each effect gets).
+          //
+          // MIT, gltchsqnz.
+
+          #pragma once
+
+          #include <algorithm>
+          #include <cmath>
+          #include <cstdint>
+          #include <cstring>
+          #include <vector>
+
+          namespace twist {
+
+          constexpr int kSub = 16;                      // control rate: coefficients are updated every 16 frames
+          constexpr float kPi = 3.14159265358979f;
+          constexpr float kTwoPi = 6.28318530717959f;
+
+          inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+          inline float lerpf(float a, float b, float t) { return a + (b - a) * t; }
+          inline float smoothstep(float x) { x = clampf(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
+          inline float fastTanh(float x)                // rational approximation, |error| < 0.3 % , exact limits +-1
+          {
+              x = clampf(x, -4.5f, 4.5f);
+              const float x2 = x * x;
+              return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+          }
+          inline float bip(float p) { return p * 2.0f - 1.0f; }
+          inline int stepOf(float u, int n) { int i = (int)(u * (float)n); return i < 0 ? 0 : (i >= n ? n - 1 : i); }
+
+          struct Rng
+          {
+              uint32_t s = 0x9E3779B9u;
+              void seed(uint32_t v) { s = v ? v : 0x1234567u; }
+              uint32_t next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+              float uni() { return (float)(next() >> 8) * (1.0f / 16777216.0f); }      // 0..1
+          };
+
+          // Shared timing / transport for one sub-block.
+          struct Env
+          {
+              float fs = 44100.0f;
+              float bpm = 120.0f;
+              bool locked = false;          // transport playing with a valid song position
+              double ppq = 0.0;             // song position at the start of the sub-block (when locked)
+              double freePpq = 0.0;         // a free-running beat clock (used when not locked)
+              double beat() const { return locked ? ppq : freePpq; }
+              float beatsToSamples(float beats) const { return beats * 60.0f / bpm * fs; }
+          };
+
+          // Tempo divisions (beats), the order of kDivs in TwistFX.cpp.
+          constexpr float kDivBeats[] = {16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 1.5f, 2.0f / 3.0f, 0.5f, 0.75f, 1.0f / 3.0f,
+                                         0.25f, 1.0f / 6.0f, 0.125f};
+          constexpr int kNumDivBeats = 13;
+
+          struct Ctl
+          {
+              float u = 0.0f, d = 0.0f, p[3] = {0.0f, 0.0f, 0.0f};
+          };
+
+          // ------------------------------------------------------------------------------------------------
+          // Building blocks
+          // ------------------------------------------------------------------------------------------------
+          struct Svf                                   // TPT state-variable filter (Zavalishin)
+          {
+              float ic1 = 0.0f, ic2 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f, k = 1.4f;
+              void reset() { ic1 = ic2 = 0.0f; }
+              void set(float fc, float fs, float kk)
+              {
+                  fc = clampf(fc, 10.0f, 0.45f * fs);
+                  const float g = std::tan(kPi * fc / fs);
+                  k = kk;
+                  a1 = 1.0f / (1.0f + g * (g + k)); a2 = g * a1; a3 = g * a2;
+              }
+              // mode 0 LP, 1 BP, 2 HP, 3 Notch
+              float run(float x, int mode)
+              {
+                  const float v3 = x - ic2;
+                  const float v1 = a1 * ic1 + a2 * v3;
+                  const float v2 = ic2 + a2 * ic1 + a3 * v3;
+                  ic1 = 2.0f * v1 - ic1; ic2 = 2.0f * v2 - ic2;
+                  switch (mode)
+                  {
+                      case 0: return v2;
+                      case 1: return v1 * k;               // unity peak
+                      case 2: return x - k * v1 - v2;
+                      default: return x - k * v1;
+                  }
+              }
+          };
+
+          struct OnePole
+          {
+              float z = 0.0f, a = 1.0f;
+              void reset() { z = 0.0f; }
+              void setLp(float fc, float fs) { a = 1.0f - std::exp(-kTwoPi * clampf(fc, 1.0f, 0.49f * fs) / fs); }
+              float lp(float x) { z += a * (x - z); return z; }
+              float hp(float x) { return x - lp(x); }
+          };
+
+          struct DcBlock
+          {
+              float x1 = 0.0f, y1 = 0.0f;
+              void reset() { x1 = y1 = 0.0f; }
+              float run(float x) { const float y = x - x1 + 0.995f * y1; x1 = x; y1 = y; return y; }
+          };
+
+          // A circular buffer with fractional reads. Size is fixed in prepare (allocation happens there only). clear() is
+          // lazy: it forgets what was written (reads of older frames give 0) instead of zeroing megabytes on the audio
+          // thread. Ring index = absolute frame count since clear() & mask, so engines can read absolute positions.
+          struct Ring
+          {
+              std::vector<float> b;
+              int mask = 0, w = 0;
+              long long n = 0;                           // frames written since clear()
+              void alloc(int minLen)
+              {
+                  int len = 1;
+                  while (len < minLen + 4) len <<= 1;
+                  b.assign((size_t)len, 0.0f);
+                  mask = len - 1; w = 0; n = 0;
+              }
+              void clear() { w = 0; n = 0; }
+              int size() const { return mask + 1; }
+              void push(float x) { b[(size_t)w] = x; w = (w + 1) & mask; ++n; }
+              float at(int i) const { return b[(size_t)(i & mask)]; }
+              // the sample `delay` frames ago (delay >= 1), linear interpolation
+              float tap(float delay) const
+              {
+                  if ((double)delay > (double)n) return 0.0f;
+                  const float pos = (float)w - delay;
+                  const float fl = std::floor(pos);
+                  const int i = (int)fl;
+                  const float f = pos - fl;
+                  return at(i) + (at(i + 1) - at(i)) * f;
+              }
+              // absolute fractional position (frames since clear()); 0 outside what is still in the buffer
+              float read(double pos) const
+              {
+                  if (pos < 0.0 || pos < (double)(n - size() + 2) || pos > (double)(n - 1)) return 0.0f;
+                  const double fl = std::floor(pos);
+                  const int i = (int)((long long)fl & mask);
+                  const float f = (float)(pos - fl);
+                  return at(i) + (at(i + 1) - at(i)) * f;
+              }
+          };
+
+          // Tempo-synced or free LFO phase helper (0..1), and the shapes.
+          inline float lfoShape(int shape, float ph, float sh)
+          {
+              switch (shape)
+              {
+                  case 0: return 0.5f - 0.5f * std::cos(kTwoPi * ph);                     // sine (starts at 0)
+                  case 1: return ph < 0.5f ? ph * 2.0f : 2.0f - ph * 2.0f;                  // triangle
+                  case 2: return ph;                                                        // saw up
+                  case 3: return 1.0f - ph;                                                 // saw down
+                  case 4: return ph < 0.5f ? 1.0f : 0.0f;                                   // square
+                  default: return sh;                                                       // S&H
+              }
+          }
+
+          // ------------------------------------------------------------------------------------------------
+          // Light engines
+          // ------------------------------------------------------------------------------------------------
+          // Filter: 12 dB TPT SVF. The push sweeps it from out of the way: LP closes 20 kHz -> 200 Hz, HP opens 20 Hz -> 2.5 kHz,
+          // BP moves 200 Hz -> 5 kHz; the first 5 % of push crossfades it in, so at rest it is bypassed exactly. The tempo
+          // LFO swings the cutoff by up to 2.5 octaves x push.
+          struct FilterEng
+          {
+              Svf s[2];
+              Rng rng;
+              float sh = 0.5f;
+              long long cycle = -1;
+              void reset() { s[0].reset(); s[1].reset(); cycle = -1; }
+              // u = push; p[0] = type (LP / BP / HP), p[1] = resonance, p[2] = LFO (0 = off, else division index + 1) / 14
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const int type = stepOf(c.p[0], 3);
+                  const int lfo = stepOf(c.p[2], kNumDivBeats + 1);
+                  const float p = c.u;
+                  float oct;
+                  if (type == 0) oct = std::log2(20000.0f) - 6.6f * p;
+                  else if (type == 2) oct = std::log2(20.0f) + 7.0f * p;
+                  else oct = std::log2(200.0f) + 4.6f * p;
+                  if (lfo > 0)
+                  {
+                      const double pos = e.beat() / (double)kDivBeats[lfo - 1];
+                      const float ph = (float)(pos - std::floor(pos));
+                      const float l = 0.5f - 0.5f * std::cos(kTwoPi * ph);
+                      oct += (type == 2 ? 1.0f : -1.0f) * 2.5f * p * l;
+                  }
+                  const float fc = std::pow(2.0f, oct);
+                  const float k = 2.0f - 1.9f * c.p[1];
+                  s[0].set(fc, e.fs, k); s[1].set(fc, e.fs, k);
+                  const float w = smoothstep(p / (type == 1 ? 0.35f : 0.05f));     // band-pass fades in slowly: it is drastic
+                  const int mode = type == 0 ? 0 : (type == 1 ? 1 : 2);
+                  // make-up gain: band-pass and high-pass lose level as they close in, so they get some back
+                  const float g = type == 1 ? 1.0f + 1.0f * w : (type == 2 ? 1.0f + 0.7f * p : 1.0f);
+                  for (int i = 0; i < n; ++i)
+                  {
+                      const float yl = s[0].run(L[i], mode) * g, yr = s[1].run(R[i], mode) * g;
+                      L[i] += (yl - L[i]) * w;
+                      R[i] += (yr - R[i]) * w;
+                  }
+              }
+          };
+
+          struct CombEng
+          {
+              Ring buf[2];
+              OnePole damp[2];
+              float fb1[2] = {0.0f, 0.0f};
+              float delayS = 100.0f;
+              void alloc(float fs) { for (auto& b : buf) b.alloc((int)(fs / 25.0f) + 8); }
+              void reset() { for (auto& b : buf) b.clear(); damp[0].reset(); damp[1].reset(); }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float f = 30.0f * std::pow(100.0f, c.u);
+                  const float target = clampf(e.fs / f, 2.0f, (float)buf[0].size() - 8.0f);
+                  const float fb = bip(c.p[0]) * 0.97f;
+                  const float mix = clampf(c.p[2] + std::fabs(c.d), 0.0f, 1.0f);
+                  damp[0].setLp(20000.0f * std::pow(0.05f, c.p[1]), e.fs); damp[1].a = damp[0].a;
+                  const float norm = 1.0f - 0.75f * std::fabs(fb);
+                  float* io[2] = {L, R};
+                  const float d0 = delayS;
+                  for (int i = 0; i < n; ++i)
+                  {
+                      const float dl = d0 + (target - d0) * (float)(i + 1) / (float)n;
+                      for (int ch = 0; ch < 2; ++ch)
+                      {
+                          const float x = io[ch][i];
+                          const float fbk = damp[ch].lp(buf[ch].tap(dl));
+                          const float y = fastTanh(x + fb * fbk);
+                          buf[ch].push(y);
+                          io[ch][i] = x + (y * norm - x) * mix;
+                      }
+                  }
+                  delayS = target;
+              }
+          };
+
+          struct TapeEng
+          {
+              Ring buf[2];
+              OnePole age[2], low[2];
+              Rng rng;
+              float wow = 0.0f, flut = 0.0f, drift = 0.0f, driftT = 0.0f, driftCount = 0.0f, curD[2] = {0.0f, 0.0f};
+              void alloc(float fs) { for (auto& b : buf) b.alloc((int)(fs * 0.05f)); }
+              void reset() { for (auto& b : buf) b.clear(); curD[0] = curD[1] = 0.0f; for (int i = 0; i < 2; ++i) { age[i].reset(); low[i].reset(); } }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float ms = e.fs * 0.001f;
+                  const float dt = (float)n / e.fs;
+                  wow += dt * 0.55f; wow -= std::floor(wow);
+                  flut += dt * 7.3f; flut -= std::floor(flut);
+                  driftCount -= dt;
+                  if (driftCount <= 0.0f) { driftT = rng.uni() * 2.0f - 1.0f; driftCount = 0.4f + rng.uni() * 0.8f; }
+                  drift += (driftT - drift) * std::min(1.0f, dt * 2.0f);
+                  const float wowAmt = (c.u * 5.0f + c.p[2] * 0.4f) * ms;
+                  const float flAmt = c.p[0] * 0.22f * ms;
+                  const float base = 6.0f * ms;
+                  const float sat = 1.0f + (c.p[1] + 0.4f * c.u) * 5.0f;
+                  const float satComp = 1.0f / std::pow(sat, 0.55f);
+                  age[0].setLp(20000.0f * std::pow(0.14f, c.p[2]), e.fs); age[1].a = age[0].a;
+                  low[0].setLp(15.0f + 110.0f * c.p[2], e.fs); low[1].a = low[0].a;
+                  float target[2];
+                  for (int ch = 0; ch < 2; ++ch)
+                  {
+                      const float w = std::sin(kTwoPi * (wow + 0.13f * (float)ch)) * 0.7f + drift * 0.3f;
+                      target[ch] = base + wowAmt * w + flAmt * std::sin(kTwoPi * (flut + 0.31f * (float)ch));
+                      if (curD[ch] <= 0.0f) curD[ch] = target[ch];
+                  }
+                  const float wet = smoothstep(c.u / 0.08f);
+                  float* io[2] = {L, R};
+                  for (int ch = 0; ch < 2; ++ch)
+                  {
+                      const float d0 = curD[ch];
+                      for (int i = 0; i < n; ++i)
+                      {
+                          buf[ch].push(io[ch][i]);
+                          const float dl = d0 + (target[ch] - d0) * (float)(i + 1) / (float)n;
+                          float y = buf[ch].tap(dl);
+                          y = fastTanh(y * sat) * satComp;
+                          y = age[ch].lp(y);
+                          y -= low[ch].lp(y);
+                          io[ch][i] += (y - io[ch][i]) * wet;
+                      }
+                      curD[ch] = target[ch];
+                  }
+              }
+          };
+
+          struct ChorusEng
+          {
+              Ring buf[2];
+              float ph = 0.0f;
+              void alloc(float fs) { for (auto& b : buf) b.alloc((int)(fs * 0.045f)); }
+              void reset() { for (auto& b : buf) b.clear(); }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float rate = 0.05f * std::pow(100.0f, c.p[0]);
+                  const int voices = 2 + stepOf(c.p[1], 3);
+                  const float m = c.p[2] * smoothstep(c.u / 0.4f);
+                  const float ms = e.fs * 0.001f;
+                  const float depth = c.u * 6.0f * ms;
+                  const float ph0 = ph;
+                  ph += rate * (float)n / e.fs; ph -= std::floor(ph);
+                  float* io[2] = {L, R};
+                  const float g = 1.0f / std::sqrt((float)voices);
+                  float d0[2][4], d1[2][4];
+                  for (int ch = 0; ch < 2; ++ch)
+                      for (int v = 0; v < voices; ++v)
+                      {
+                          const float off = (float)v / (float)voices + 0.25f * (float)ch;
+                          const float base = 14.0f * ms + (float)v * 2.3f * ms;
+                          d0[ch][v] = base + depth * (0.5f + 0.5f * std::sin(kTwoPi * (ph0 + off)));
+                          d1[ch][v] = base + depth * (0.5f + 0.5f * std::sin(kTwoPi * (ph0 + rate * (float)n / e.fs + off)));
+                      }
+                  const float inv = 1.0f / (float)n;
+                  for (int i = 0; i < n; ++i)
+                  {
+                      const float f = (float)(i + 1) * inv;
+                      for (int ch = 0; ch < 2; ++ch)
+                      {
+                          const float x = io[ch][i];
+                          buf[ch].push(x);
+                          if (m <= 0.0f) continue;
+                          float wet = 0.0f;
+                          for (int v = 0; v < voices; ++v) wet += buf[ch].tap(d0[ch][v] + (d1[ch][v] - d0[ch][v]) * f);
+                          io[ch][i] = x + (wet * g - x) * m;
+                      }
+                  }
+              }
+          };
+
+          struct FlangerEng
+          {
+              Ring buf[2];
+              float ph = 0.0f, last[2] = {0.0f, 0.0f};
+              void alloc(float fs) { for (auto& b : buf) b.alloc((int)(fs * 0.012f)); }
+              void reset() { for (auto& b : buf) b.clear(); last[0] = last[1] = 0.0f; }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float rate = 0.02f * std::pow(250.0f, c.p[0]);
+                  const float fb = bip(c.p[1]) * 0.9f;
+                  const float m = c.p[2] * smoothstep(c.u / 0.4f);
+                  const float ms = e.fs * 0.001f;
+                  float* io[2] = {L, R};
+                  for (int i = 0; i < n; ++i)
+                  {
+                      const float p = ph + rate * (float)i / e.fs;
+                      for (int ch = 0; ch < 2; ++ch)
+                      {
+                          float q = p + 0.25f * (float)ch; q -= std::floor(q);
+                          const float tri = q < 0.5f ? q * 2.0f : 2.0f - q * 2.0f;
+                          const float dl = 0.25f * ms + tri * c.u * 6.0f * ms;
+                          const float x = io[ch][i];
+                          buf[ch].push(fastTanh(x + fb * last[ch]));
+                          const float y = buf[ch].tap(dl + 1.0f);
+                          last[ch] = y;
+                          io[ch][i] = x + (y - x) * m * 0.5f;
+                      }
+                  }
+                  ph += rate * (float)n / e.fs; ph -= std::floor(ph);
+              }
+          };
+
+          struct PhaserEng
+          {
+              float z[2][12] = {{0}}, last[2] = {0.0f, 0.0f}, ph = 0.0f;
+              void reset() { std::memset(z, 0, sizeof(z)); last[0] = last[1] = 0.0f; }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float rate = 0.02f * std::pow(250.0f, c.p[0]);
+                  const float fb = bip(c.p[1]) * 0.85f;
+                  const int stages = c.p[2] < 1.0f / 3.0f ? 4 : (c.p[2] < 2.0f / 3.0f ? 8 : 12);
+                  const float m = smoothstep(c.u / 0.4f);
+                  if (m <= 0.0f) { ph += rate * (float)n / e.fs; ph -= std::floor(ph); return; }
+                  float a[2];
+                  for (int ch = 0; ch < 2; ++ch)
+                  {
+                      float q = ph + 0.25f * (float)ch; q -= std::floor(q);
+                      const float tri = q < 0.5f ? q * 2.0f : 2.0f - q * 2.0f;
+                      const float f = 180.0f * std::pow(28.0f, tri * c.u);
+                      const float t = std::tan(kPi * clampf(f, 20.0f, 0.4f * e.fs) / e.fs);
+                      a[ch] = (t - 1.0f) / (t + 1.0f);
+                  }
+                  ph += rate * (float)n / e.fs; ph -= std::floor(ph);
+                  float* io[2] = {L, R};
+                  for (int ch = 0; ch < 2; ++ch)
+                      for (int i = 0; i < n; ++i)
+                      {
+                          const float x = io[ch][i];
+                          float y = x + fb * last[ch];
+                          for (int s = 0; s < stages; ++s)
+                          {
+                              const float o = a[ch] * y + z[ch][s];
+                              z[ch][s] = y - a[ch] * o;
+                              y = o;
+                          }
+                          last[ch] = fastTanh(y);
+                          io[ch][i] = x + (y - x) * 0.5f * m;
+                      }
+              }
+          };
+
+          // ------------------------------------------------------------------------------------------------
+          // Heavy engines (pooled)
+          // ------------------------------------------------------------------------------------------------
+          struct DelayEng
+          {
+              Ring buf[2];
+              OnePole lp[2], hp[2];
+              float cur = -1.0f;
+              void alloc(float fs) { for (auto& b : buf) b.alloc((int)(fs * 4.1f)); }
+              void reset() { for (auto& b : buf) b.clear(); cur = -1.0f; for (int i = 0; i < 2; ++i) { lp[i].reset(); hp[i].reset(); } }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const int div = stepOf(c.p[0], kNumDivBeats);
+                  const float target = clampf(e.beatsToSamples(kDivBeats[div]), 16.0f, 4.0f * e.fs);
+                  if (cur < 0.0f) cur = target;
+                  const float fb = clampf(c.p[1] * 0.95f + 0.15f * std::max(c.d, 0.0f), 0.0f, 0.95f);
+                  const float t = bip(c.p[2]);
+                  lp[0].setLp(t < 0.0f ? 20000.0f * std::pow(0.04f, -t) : 20000.0f, e.fs); lp[1].a = lp[0].a;
+                  hp[0].setLp(t > 0.0f ? 20.0f * std::pow(60.0f, t) : 5.0f, e.fs); hp[1].a = hp[0].a;
+                  const float send = c.u;
+                  const float duck = 1.0f - 0.4f * send;             // the dry dips as the send rises
+                  const float glide = 1.0f - std::exp(-1.0f / (0.08f * e.fs));
+                  for (int i = 0; i < n; ++i)
+                  {
+                      cur += (target - cur) * glide;
+                      const float wl = buf[0].tap(cur), wr = buf[1].tap(cur);
+                      const float in = 0.5f * (L[i] + R[i]) * send;
+                      float fl = hp[0].hp(lp[0].lp(wr * fb));
+                      float fr = hp[1].hp(lp[1].lp(wl * fb));
+                      buf[0].push(fastTanh(in + fl));
+                      buf[1].push(fastTanh(fr));
+                      L[i] = L[i] * duck + wl * 0.7f; R[i] = R[i] * duck + wr * 0.7f;
+                  }
+              }
+          };
+
+          struct ReverbEng
+          {
+              static constexpr int N = 8;
+              Ring line[N], pre[2], ap[4];
+              OnePole damp[N];
+              float len[N] = {0}, apLen[4] = {0};
+              void alloc(float fs)
+              {
+                  static const float ms[N] = {29.7f, 37.1f, 41.1f, 43.7f, 53.3f, 59.9f, 67.3f, 73.9f};
+                  static const float apMs[4] = {4.7f, 3.6f, 12.7f, 9.3f};
+                  for (int i = 0; i < N; ++i) { len[i] = ms[i] * 0.001f * fs; line[i].alloc((int)len[i] + 4); }
+                  for (int i = 0; i < 4; ++i) { apLen[i] = apMs[i] * 0.001f * fs; ap[i].alloc((int)apLen[i] + 4); }
+                  for (auto& p : pre) p.alloc((int)(0.21f * fs));
+              }
+              void reset() { for (auto& l : line) l.clear(); for (auto& p : pre) p.clear(); for (auto& a : ap) a.clear(); for (auto& d : damp) d.reset(); }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float t60 = 0.2f * std::pow(100.0f, c.p[0]) * (1.0f + 0.6f * std::max(c.d, 0.0f)) * (1.0f + 0.5f * c.u);
+                  float g[N];
+                  for (int i = 0; i < N; ++i) g[i] = std::pow(10.0f, -3.0f * len[i] / (t60 * e.fs));
+                  damp[0].setLp(18000.0f * std::pow(0.07f, c.p[1]), e.fs);
+                  for (int i = 1; i < N; ++i) damp[i].a = damp[0].a;
+                  const float pd = 1.0f + c.p[2] * 0.2f * e.fs;
+                  const float send = c.u;
+                  const float duck = 1.0f - 0.4f * send;
+                  for (int i = 0; i < n; ++i)
+                  {
+                      pre[0].push(0.5f * (L[i] + R[i]) * send);
+                      float x = pre[0].tap(pd);
+                      for (int a = 0; a < 4; ++a)                    // input diffusion
+                      {
+                          const float d = ap[a].tap(apLen[a]);
+                          const float v = x + 0.62f * d;
+                          ap[a].push(v);
+                          x = d - 0.62f * v;
+                      }
+                      float o[N], sum = 0.0f;
+                      for (int k = 0; k < N; ++k) { o[k] = damp[k].lp(line[k].tap(len[k])); sum += o[k]; }
+                      const float h = sum * (2.0f / (float)N);
+                      float wl = 0.0f, wr = 0.0f;
+                      for (int k = 0; k < N; ++k)
+                      {
+                          line[k].push((o[k] - h) * g[k] + x * (k & 1 ? -0.5f : 0.5f));
+                          if (k & 1) wr += o[k]; else wl += o[k];
+                      }
+                      L[i] = L[i] * duck + wl * 0.34f;
+                      R[i] = R[i] * duck + wr * 0.34f;
+                  }
+              }
+          };
+
+          struct HannTable
+          {
+              float t[513];
+              HannTable() { for (int i = 0; i <= 512; ++i) t[i] = 0.5f - 0.5f * std::cos(kTwoPi * (float)i / 512.0f); }
+              float at(float x) const { x = clampf(x, 0.0f, 1.0f) * 512.0f; const int i = (int)x; const float f = x - (float)i; return i >= 512 ? t[512] : t[i] + (t[i + 1] - t[i]) * f; }
+          };
+          inline const HannTable& hann() { static const HannTable h; return h; }
+
+          struct StretchEng
+          {
+              Ring buf[2];
+              double rp = 0.0;                           // read position (frames, absolute)
+              double wp = 0.0;                           // frames written (absolute)
+              struct Grain { double pos = 0.0; float age = 0.0f; bool on = false; } gr[2];
+              float since = 0.0f;
+              int next = 0;
+              bool frozen = false;
+              double freezeAt = 0.0;
+              void alloc(float fs) { for (auto& b : buf) b.alloc((int)(fs * 4.6f)); }
+              void reset() { for (auto& b : buf) b.clear(); rp = wp = 0.0; gr[0] = gr[1] = Grain{}; since = 1e9f; frozen = false; }
+              void idle(const float* L, const float* R, int n)            // asleep: keep recording, read head follows
+              {
+                  if (frozen) return;
+                  for (int i = 0; i < n; ++i) { buf[0].push(L[i]); buf[1].push(R[i]); }
+                  wp += (double)n; rp = wp - 1.0; gr[0].on = gr[1].on = false; since = 1e9f;
+              }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float ratio = 1.0f + 7.0f * c.u;
+                  const float G = (20.0f * std::pow(25.0f, c.p[0])) * 0.001f * e.fs;
+                  const bool freeze = c.p[1] >= 0.5f;
+                  if (freeze && !frozen) { frozen = true; freezeAt = wp; }
+                  if (!freeze) frozen = false;
+                  const float fade = frozen ? 1.0f : smoothstep((ratio - 1.0f) / 0.5f);
+                  const float m = c.p[2] * fade;
+                  const double maxLag = std::min((double)buf[0].size() - 3.0 * G - 64.0, 4.0 * e.fs);
+                  const double loop = std::max(1.0 * e.fs, 4.0 * G);
+                  for (int i = 0; i < n; ++i)
+                  {
+                      if (!frozen) { buf[0].push(L[i]); buf[1].push(R[i]); wp += 1.0; }
+                      rp += 1.0 / ratio;
+                      if (!frozen)
+                      {
+                          if (wp - rp > maxLag) rp = wp - G - 1.0;
+                          if (rp > wp - 1.0) rp = wp - 1.0;
+                      }
+                      else if (rp > freezeAt - G - 2.0) rp -= loop - G;
+                      if (since >= 0.5f * G)
+                      {
+                          since = 0.0f;
+                          gr[next].pos = std::max(0.0, rp - (frozen ? 0.0 : G));
+                          gr[next].age = 0.0f; gr[next].on = true; next ^= 1;
+                      }
+                      since += 1.0f;
+                      float wl = 0.0f, wr = 0.0f;
+                      for (auto& g : gr)
+                      {
+                          if (!g.on) continue;
+                          const float w = hann().at(g.age / G);
+                          const double pos = g.pos + (double)g.age;
+                          // positions are absolute frames; the ring wraps with its mask
+                          wl += buf[0].read(pos) * w;
+                          wr += buf[1].read(pos) * w;
+                          g.age += 1.0f;
+                          if (g.age >= G) g.on = false;
+                      }
+                      L[i] += (wl - L[i]) * m;
+                      R[i] += (wr - R[i]) * m;
+                  }
+              }
+          };
+
+          struct GranularEng
+          {
+              static constexpr int kMax = 12;
+              Ring buf[2];
+              Rng rng;
+              double wp = 0.0;
+              struct Grain { double pos = 0.0; float age = 0.0f, len = 1.0f, speed = 1.0f, gl = 1.0f, gr = 1.0f; bool on = false; } g[kMax];
+              float acc = 0.0f;
+              void alloc(float fs) { for (auto& b : buf) b.alloc((int)(fs * 4.2f)); }
+              void reset() { for (auto& b : buf) b.clear(); wp = 0.0; for (auto& x : g) x.on = false; acc = 0.0f; }
+              void idle(const float* L, const float* R, int n)
+              {
+                  for (int i = 0; i < n; ++i) { buf[0].push(L[i]); buf[1].push(R[i]); }
+                  wp += (double)n; for (auto& x : g) x.on = false; acc = 0.0f;
+              }
+              void run(float* L, float* R, int n, const Ctl& c, const Env& e)
+              {
+                  const float u = c.u;
+                  const float w = smoothstep(u / 0.25f);
+                  const float gps = 2.0f * std::pow(35.0f, u);                       // grains per second
+                  const float size = 10.0f * std::pow(50.0f, c.p[0]) * 0.001f * e.fs;
+                  const float st = std::floor(bip(c.p[1]) * 24.0f + 0.5f);
+                  const float spray = clampf(c.p[2] + 0.5f * std::max(c.d, 0.0f), 0.0f, 1.0f);
+                  const float speed = std::pow(2.0f, st / 12.0f);
+                  const float overlap = std::max(1.0f, gps * size / e.fs);
+                  const float norm = 1.1f / std::sqrt(overlap);
+                  for (int i = 0; i < n; ++i)
+                  {
+                      buf[0].push(L[i]); buf[1].push(R[i]); wp += 1.0;
+                      if (w > 0.0f)
+                      {
+                          acc += gps / e.fs;
+                          if (acc >= 1.0f)
+                          {
+                              acc -= 1.0f;
+                              for (auto& x : g)
+                                  if (!x.on)
+                                  {
+                                      const bool rev = rng.uni() < spray * 0.4f;
+                                      const float sp = speed * (1.0f + (rng.uni() - 0.5f) * 0.02f * spray);
+                                      const double need = (double)(size * sp) + 8.0;
+                                      const double back = need + (double)(rng.uni() * spray * e.fs);
+                                      x.pos = wp - back;
+                                      x.speed = rev ? -sp : sp;
+                                      if (rev) x.pos += (double)(size * sp);
+                                      x.len = size; x.age = 0.0f; x.on = true;
+                                      const float pan = (rng.uni() - 0.5f) * spray;
+                                      x.gl = std::min(1.0f, 1.0f - pan); x.gr = std::min(1.0f, 1.0f + pan);
+                                      break;
+                                  }
+                          }
+                      }
+                      float wl = 0.0f, wr = 0.0f;
+                      for (auto& x : g)
+                      {
+                          if (!x.on) continue;
+                          const float wv = hann().at(x.age / x.len);
+                          const double pos = x.pos + (double)(x.age * x.speed);
+                          wl += buf[0].read(pos) * wv * x.gl;
+                          wr += buf[1].read(pos) * wv * x.gr;
+                          x.age += 1.0f;
+                          if (x.age >= x.len) x.on = false;
+                      }
+                      L[i] = L[i] * (1.0f - 0.5f * w) + wl * norm * w;
+                      R[i] = R[i] * (1.0f - 0.5f * w) + wr * norm * w;
+                  }
+              }
+          };
+
+          } // namespace twist
+          TWEOF
+          mkdir -p "$(dirname "src/TwistPresets.h")"
+          cat > "src/TwistPresets.h" <<'TWEOF'
+          // Twist FX presets (included by TwistFX.cpp). Every preset sets all parameters up to (not including) Theme:
+          // sends not listed are 0, macros start at 0, Curve Lin, every effect On, Mix 100 %, Output 0 dB.
+          // S(m, fx, send): macro m (from 1) sends `send` % to fx. X(fx, k, value): setting k (1-3) of fx, plain value
+          // (choices by index). fx in display order: F Filter, C Comb, M Mod, T Tape, ST Stretch, G Granular, D Delay, R Reverb.
+          void TwistFX::addPresets()
+          {
+              enum { F = 0, C, M, T, ST, G, D, R };
+              enum { LIN = 0, EXP, LOG, SCURVE };
+              enum { LP = 0, BP, HP };
+              enum { CHORUS = 0, FLANGER, PHASER };
+              // tempo divisions (index into kDivs; Filter LFO adds 1 for Off)
+              enum { D1BAR = 2, D2 = 3, D4 = 4, D4D = 5, D4T = 6, D8 = 7, D8D = 8, D8T = 9, D16 = 10, D16T = 11, D32 = 12 };
+              std::vector<float>* cur = nullptr;
+              auto S = [&](int m, int fx, float send) { (*cur)[(size_t)sendIndex(m - 1, fx)] = send; };
+              auto X = [&](int fx, int k, float value) { (*cur)[(size_t)fxIndex(fx, k)] = value; };
+              auto Cv = [&](int m, int curve) { (*cur)[(size_t)(kCurve1 + m - 1)] = (float)curve; };
+              auto add = [&](const char* name, const std::function<void()>& f) {
+                  std::vector<float> v = baseValues();
+                  cur = &v;
+                  f();
+                  addProgram(name, v);
+                  cur = nullptr;
+              };
+
+              add("Twist", [&] {
+                  X(M, 1, CHORUS); X(C, 1, 220); X(C, 2, 75); X(G, 2, 12); X(G, 3, 40);
+                  S(1, F, 50); S(1, R, 25); S(1, D, 15); Cv(1, SCURVE);               // sweep
+                  S(2, T, 100); S(2, M, 70);                                             // warble
+                  S(3, D, 70); S(3, R, 60); Cv(3, LOG);                                  // space
+                  S(4, C, 80); S(4, R, 15);                                             // metal
+                  S(5, ST, 100); S(5, R, 40);                                            // slow down
+                  S(6, G, 100); S(6, R, 50); S(6, D, 30);                                // cloud
+                  S(7, ST, 60); S(7, G, 50);
+                  S(8, F, 15); S(8, C, 15); S(8, M, 50); S(8, T, 50); S(8, ST, 40); S(8, G, 40); S(8, D, 40); S(8, R, 45);
+              });
+
+              add("Dub Space", [&] {
+                  X(F, 1, HP); X(F, 2, 40); X(F, 3, 1 + D2); X(M, 1, PHASER); X(M, 3, 60);
+                  X(D, 1, D4); X(D, 2, 62); X(D, 3, -45); X(R, 1, 4.0f); X(R, 2, 55);
+                  S(1, D, 100); S(2, R, 100); S(3, D, 95); S(3, R, 95); S(4, F, 45); S(5, T, 100); S(6, M, 100);
+                  S(7, C, 100); S(7, D, 55); S(8, F, 40); S(8, D, 55); S(8, R, 55); Cv(8, EXP);
+              });
+
+              add("Tape Dreams", [&] {
+                  X(T, 1, 40); X(T, 2, 50); X(T, 3, 60); X(M, 2, 0.25f); X(ST, 1, 2.0f); X(G, 2, -12); X(G, 3, 50);
+                  X(R, 1, 3.5f); X(D, 1, D4D); X(D, 3, -50);
+                  S(1, T, 100); S(2, M, 100); S(3, F, 45); S(4, ST, 100); S(5, R, 100); S(6, D, 100);
+                  S(7, T, 100); S(7, ST, 80); S(8, G, 100); S(8, R, 40);
+              });
+
+              add("Metallic", [&] {
+                  X(C, 1, 110); X(C, 2, 88); X(C, 3, 20); X(M, 1, FLANGER); X(M, 3, 80); X(F, 1, BP); X(F, 2, 70); X(F, 3, 1 + D16);
+                  X(G, 1, 30); X(G, 2, 7); X(G, 3, 20); X(D, 1, D16); X(D, 3, 30);
+                  S(1, C, 80); S(2, C, 35); S(2, F, 30); S(3, M, 100); S(4, F, 35); S(5, G, 60); S(6, D, 100);
+                  S(7, C, 50); S(7, R, 70); S(8, M, 60); S(8, C, 60); S(8, T, 40);
+              });
+
+              add("Slow Motion", [&] {
+                  X(ST, 1, 8.0f); X(ST, 2, 150); X(G, 1, 200); X(G, 3, 60); X(R, 1, 8.0f); X(D, 1, D4);
+                  S(1, ST, 100); Cv(1, EXP); S(2, ST, 85); S(2, R, 85); S(3, ST, 60); S(3, F, 30); S(4, T, 100);
+                  S(5, G, 100); S(6, R, 90); S(7, D, 100); S(8, ST, 100); S(8, G, 70); S(8, R, 70);
+              });
+
+              add("Granular Cloud", [&] {
+                  X(G, 1, 120); X(G, 2, 12); X(G, 3, 60); X(F, 3, 1 + D4); X(R, 1, 6.0f); X(D, 1, D4D);
+                  S(1, G, 100); S(2, G, 85); S(2, R, 100); S(3, G, 50); S(3, D, 70); S(4, F, 45); S(5, M, 100);
+                  S(6, ST, 100); S(7, C, 90); S(8, G, 80); S(8, ST, 60); S(8, R, 80);
+              });
+
+              add("Filter Motion", [&] {
+                  X(F, 2, 55); X(F, 3, 1 + D8); X(M, 1, PHASER); X(C, 1, 330); X(D, 1, D8D);
+                  S(1, F, 50); S(2, F, 35); S(2, D, 30); S(3, M, 100); S(4, C, 90); S(5, T, 100); S(6, R, 100);
+                  S(7, F, 50); S(7, R, 30); Cv(7, SCURVE); S(8, D, 100);
+              });
+
+              add("Build Up", [&] {
+                  X(F, 1, HP); X(F, 2, 45); X(M, 1, FLANGER); X(G, 2, 12); X(D, 1, D8); X(R, 1, 5.0f);
+                  S(1, F, 45); S(1, R, 40); S(1, D, 30); Cv(1, EXP);
+                  S(2, ST, 100); S(3, G, 100); S(4, M, 100); S(5, C, 90); S(6, T, 100); S(7, R, 100);
+                  S(8, F, 20); S(8, C, 15); S(8, M, 40); S(8, T, 40); S(8, ST, 40); S(8, G, 40); S(8, D, 50); S(8, R, 60);
+              });
+
+              add("Init", [&] {});
+          }
+          TWEOF
+          mkdir -p "$(dirname "twist_masks.py")"
+          cat > "twist_masks.py" <<'TWEOF'
+          # Generated by twist-tools/gen_masks_tw.py (Poppins Bold, SIL OFL). key: (width, height, baseline, zlib+b64 alpha)
+          MASKS = {
+              'title': (129, 26, 26,
+                  "eNrFVmtIVEEUPq5Xcc0HVkbSShlRKCqtlFREEFRQUUKoCImPP0ISlr2LgooI/wTuRiGZUEFkJEb5qEAQemApSC1GaQ9TV9wFMcVn"
+                  "u+Y258y9u/de9+4jIgec+e4335z5nMeZBQim6E02m0kPC1dMLlZMC2jAjgZsC23A/m9jutTFl9jsYwtocJ52aIjpx8aZwTt3E1kb"
+                  "pAG92W436//SgDjn+zDsEz4hHksI0oDfpfRpAO4SOI99Rwgehv9rYPEQgl8pAEtGEHXoGNmIpZMkBBtbEZ7GAIeILUJ4CVEJ5Mks"
+                  "Cvl13yam++pzQlWTKQ10NooFmQNEtengBrazGW6pPPAF8XAA3CO2GuETRGvkuhSLNGGbwZcBxZrAI+LKU2dVp1luYAvCz4i+EvsR"
+                  "YR8D/XJdwqBnxu7ogA0sG0Zu8h3Wg9HeDQjjDP5eBBDP483FAcQhuCPXmeTbey1gA3DQo8sG7wagCfFmgCxRuAdgO7YFcl0vgsdx"
+                  "iS+w/RnGjpJ7x72eATfZIM3fDFoGjiMuBagQlVcAyrE1yHXToihpBku631vgJleMcmIqSdPAesS3AF6yxsr+WvkF7lHovtCrUBQT"
+                  "6DX0sKWcOAuaBkLwoHSAMMUaXI1JAT6wpkqhu8rDOF+dTArSQA0nirUNQB3D08JG/K9XIr8h3MHqXIUupl0KPfcsORgDW+c4MbJc"
+                  "2wAloNQyVtUA7kGZEeeJV+qiKsak4GOZPgyobkFYlzSqXtvAOvzIr2VVITzErFTMKss8XUTWzR88lkUXsIEznkXJ1TQAA3i3Mfes"
+                  "BlyHAbz0lQqdTsACYKQU6UoP1MCqSeQa6A7Zl2oawByMz6UVIAM7MCXuV+iOSvNSinLtY9QEgst+DFC2GI0/RV33NQ0Uiov0ACB0"
+                  "nMPZWIXOSOBtcuQJApsY1U0n8o06ESkMZBN1DEI73L69GjCIBliigRYO21W6ZvkRt0Uwptp/Ko620tPBfpGkO+g1iNUwAD08VBqD"
+                  "FzmsUOkM32UGCpBJc/o1UEnMXvf77rqtZaCKX9UQBnfyqLvUusQmafrxEj6oYMaPASM9ws8Jh/PruEPDQA59P6Vlo1GOyPm6bdct"
+                  "w46h1+cSpFFrzV0TPgzoKHc5U/hXJsXtjfoD6Vo/9g=="),
+              'cap:LIN': (25, 11, 11,
+                  "eNpj+P//AQMIgOn///8YAdkP/v+HCiAk/p9hxiHxPx+XxCdprBKvnv5fh1XiQfD//35YJRg2/X/4EquE3BeQTSD2YwkJCR6EBEMh"
+                  "TAIEGpAkmM/ikGAw/vP/PwMACpSXfw=="),
+              'cap:EXP': (31, 11, 11,
+                  "eNptj70OAUEUhU9FQjah1HiELQhCNH7iIURBrdSLSqHRUuk0GqFQeggRUS0qsoVE4SfsHLM7u2zEqU6+L3fuHVAFZUEzBpRIIwyb"
+                  "CHOaAjyNPrlAYEtR/MBHVjazJgMEV2SzTQ4ABzYm5Fy2HVT0O6837jVHS6iRG/edju1bdqvAna7L6Zlfhy7kEkqr3Rl3t27DniRW"
+                  "wdPy8gR8u9MvHslDBH74vXxNkRuR4x/t/rtLDqEZZPWfTj55igJ5i+f4V78B2w+4GA=="),
+              'cap:LOG': (33, 11, 11,
+                  "eNpj+P//AQMEiNRf+PT+dBkPmKMx4973J7sCGBkY4Aqsn/8Hg7s6QE7ENwhnLhNcgdzb//+35ZceA/IFGHS+//+/JKPu9f//iXAF"
+                  "U/7/7wRSTKv+/y9jmP//fwXInowML7iC+///gW3X/v9/H8Oj/385GGLAAK7gx/9XYJrr///rQM5LkOtAAK7gHsKEvUAT/nGjK5gK"
+                  "cQPjiv//ixkW/P/fAOSwnfz/DqjgsYSEBA+DPNgXxUf+/7/Hx6D74///dTkFZ///L4caBFRv/QLCvKMF1Bv1HcKZx4RQwCDScPHz"
+                  "hzOl3GAbtWff//F6my8DAwB6nri9"),
+              'cap:S': (10, 11, 11,
+                  "eNpjYPDY+uT77XkqDAxF/8HgqxnDy///+rJv/f+/leHD/0+cDHotLfkM/f//36vXZwACxrzbQGU3k0FsBu2yh///lzFUN1QwMIj/"
+                  "/3+J4cL///OTFv//v5fB7SfYvF+ODAwGK579er3BjAEANAg9Hw=="),
+              'cap:LP': (18, 11, 11,
+                  "eNpj+P//AQMI/AeCf683mIJYCBEg+GmJJPI6JnH1//+bkUSANO///9dR1CQA1WzCMMecAc0uIwZUc6CsxxISEjwoIiDQgE8EANMn"
+                  "ZDk="),
+              'cap:BP': (21, 11, 11,
+                  "eNpj+A8C32/UsTMwgFj/Xm8whbBAYC6c+dMSyHodE9v89/97BjAzcfX//5uBrAcMDKpf/p9ngDB5//+/DtNzRQ+iMgGochNU8O88"
+                  "boSZ5hAzp/z/Pw9uuxHUIIY3EItATBAAqYzp/f//IaogBNRhCH67ks+EJAgARPyMtw=="),
+              'cap:HP': (22, 11, 11,
+                  "eNpj+P//AQMQPPj/n4HhPxD8e73BFMRCFQWCn5Zooq9jElf//78ZTRTI5v3//zpM13+Y2gSg2k1oohBzzcHyQPAayQ1GDJjmggHF"
+                  "ogAe34Yu"),
+              'b:F': (7, 9, 9,
+                  "eNpj+A8GDP//379y5QqQcmEAAjgFkoLIMWDIgSgAp8MgHg=="),
+              'b:C': (10, 9, 9,
+                  "eNpjYOBpvf39wSw5BgbeK///3v/5/7kqQ/f/Z5oMktf+r2O4/7+QgYGBiYWZ4cd/XwYIePC/CCrW+/+pOoM4SB3f1f9/7/34/1Id"
+                  "aEzn3R+P5ioyAADnyibo"),
+              'b:M': (12, 9, 9,
+                  "eNpj+P//JgMQTP7/34Xh////jgwMHO+h7BUMDHH/IewfP0UZDv+AsFf9L9X4vxrCDvl+u/+/L4TtsvL/r1csULbX//8TGaBs5uf/"
+                  "jUE0AJrfQes="),
+              'b:T': (8, 9, 9,
+                  "eNpj+A8BDFeu3P///8oVBgYGFyCPgVQaAAKOHPU="),
+              'b:S': (8, 9, 9,
+                  "eNoBSAC3/wANjuD33ogKAK3//On//6EA8/9aAHm8rQDG/9loGQAAABOn+v/9rhUAAAAPWdX/yADAyF8AYf/1AKL//+T+/6gACIjf"
+                  "+uaRDIF4Jyg="),
+              'b:G': (10, 9, 9,
+                  "eNpjYOBpvf398UJVBgbeK///3vvx/40WQ/f/x6oMCsevdDLc/5/HAAE//vsy/AcBhgf/SxiuXLkJZPX+f6HPwDLh/w0Gvqv//z18"
+                  "//+zFQMDT/vtny+XqTMAAD0DMA8="),
+              'b:D': (10, 9, 9,
+                  "eNpj+P///++H02UZGBj+/79/98//97oglguDxJH/pyEsBsP//5UgLK7//20gLH2YmPhBiLr7d37//wDW+//Po9nyDAwAopgwOg=="),
+              'b:R': (9, 9, 9,
+                  "eNpj+P///7/nE7kZGP7/v3/99/85IIYLQ/L/j2AGc/3/lyAGCNSBGM///89gADE8rv5vBjNc3P//1ITo2vr/ECMA0KsuzQ=="),
+          }
+          TWEOF
+          mkdir -p "$(dirname "make_silver.py")"
+          cat > "make_silver.py" <<'TWEOF'
+          #!/usr/bin/env python3
+          """Twist FX 2.0 - brushed silver / gunmetal skin (Light / Dark themes), one colour per effect.
+
+          Pages: MACROS (F1: the 8 macros, each with a dark well of 8 send bars, one per effect, bound to its sends);
+          MACRO 1-8 (F2 / F3, sub-tabs: the macro's 8 sends in the effects' colours, the macro and its Curve); TONE (Filter,
+          Comb) | MOTION (Mod, Tape) on F4, TIME (Stretch, Granular) | SPACE (Delay, Reverb) on F5; SETTINGS (F6: Mix,
+          Output, Theme). Every label is the MPC's own (fixed parameter names). Pages with the same look share one
+          background (the 8 MACRO pages).
+          Made from Filth FX 1.0.3's script (itself from Rise FX / Sync Filter) without its pad, meters and ribbons.
+
+          Themes: Light (brushed silver) and Dark (brushed gunmetal, white text), chosen by the Theme parameter, as in every
+          gltchsqnz plugin: the page background is a two-frame film strip bound to Theme; every control slot is there twice.
+
+          Needs build/params.json first:   python tools/build.py "plugins/Twist FX" --target native
+          Run from anywhere:               python "plugins/Twist FX/make_silver.py"
+
+          Standard library only (the text is pre-rendered in twist_masks.py).
+          """
+
+          import base64
+          import math
+          import os
+          import shutil
+          import struct
+          import sys
+          import zlib
+
+          HERE = os.path.dirname(os.path.abspath(__file__))
+          SDK = os.path.dirname(os.path.dirname(HERE))          # plugins/<Name>/ -> SDK root
+          sys.path.insert(0, os.path.join(SDK, "tools"))
+
+          import make_ui_kit as K   # noqa: E402
+          import gen_ui             # noqa: E402
+
+          ACCENT = "ff1d5fd6"       # the lit colour (knob arcs, fader fill). Change it here.
+
+          # Button colours (brushed blue).
+          BTN_OFF = ((70, 120, 215, 255), (36, 78, 170, 255))     # top -> bottom, resting
+          BTN_ON = ((90, 158, 255, 255), (40, 112, 238, 255))     # top -> bottom, selected
+          BTN_EDGE_ON = (205, 228, 255, 255)
+          BTN_EDGE_OFF = (16, 40, 92, 255)
+
+
+          # Macro colours: Macro 1 blue, then round the wheel (Glitch FX's lane colours): teal, green, yellow, orange, red,
+          # pink, purple. Every control of a macro (MACROS knob, its MACRO / EDIT pages: keys, knob arcs, focus outline,
+          # engine pills, well text) is in the macro's colour; SETTINGS is blue.
+          LANE_COLOURS = ((255, 128, 44), (246, 196, 38), (232, 64, 58), (226, 72, 156),
+                          (150, 92, 238), (42, 118, 236), (28, 182, 196), (56, 190, 104))
+          ORANGE, YELLOW, RED, PINK, PURPLE, BLUE, TEAL, GREEN = range(8)
+          MACRO_LANES = (BLUE, TEAL, GREEN, YELLOW, ORANGE, RED, PINK, PURPLE)
+          PARAM_LANE = {}            # parameter name -> lane colour index (set in main)
+          COLOUR_KIT = ("knob_uni", "knob_bi", "fader_h_uni", "fader_h_bi",
+                        "seg2_on", "seg2_off", "seg3_on", "seg3_off", "seg4_on", "seg4_off", "toggle_on", "toggle_off")
+
+
+          def category(param_name):
+              if param_name not in PARAM_LANE:
+                  raise SystemExit('make_silver: "%s" is on no page (no colour)' % param_name)
+              return PARAM_LANE[param_name]
+
+
+          def mixc(a, b, t):
+              return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
+
+
+          def argb_hex(c):
+              return "ff%02x%02x%02x" % tuple(c)
+
+
+          def set_button_colour(c):
+              """The brushed keys in colour c: deep at rest, bright when selected (the blue keys' proportions)."""
+              global BTN_OFF, BTN_ON, BTN_EDGE_ON, BTN_EDGE_OFF
+              black, white = (0, 0, 0), (255, 255, 255)
+              BTN_OFF = (mixc(c, black, 0.12) + (255,), mixc(c, black, 0.40) + (255,))
+              BTN_ON = (mixc(c, white, 0.30) + (255,), mixc(c, white, 0.04) + (255,))
+              BTN_EDGE_ON = mixc(c, white, 0.78) + (255,)
+              BTN_EDGE_OFF = mixc(c, black, 0.66) + (255,)
+
+
+          def lane_tag(lane):
+              return "fc%d_" % lane
+
+
+          def colour_def(definition, lane):
+              return "%s @%d" % (definition, lane)
+
+
+          # Logo and text on the page.
+          LOGO_PLATE = 128          # logo size in screen pixels: about 1.5 cm on the 7" MPC screens (~85 px/cm)
+          LOGO_MARGIN = 26          # gap from the bottom-right corner of the screen
+          TITLE_GAP = 24            # gap between the title and the logo
+          TEXT_BLACK = (14, 15, 17)
+          BLOCK_SHIFT = -20         # nudge the control block up a little to leave room for the logo band
+
+          LOGO = (                  # the gltchsqnz invader, 8 x 7 cells
+              ".#....#.",
+              "..#..#..",
+              ".######.",
+              "##.##.##",
+              "########",
+              ".#....#.",
+              "..#..#..",
+          )
+
+          SILVER_GREYS = {
+              "bg":         "ffc4c7cd",   # page colour
+              "body":       "ffb4b8bf",   # knob / button body
+              "bodyLight":  "fff0f1f4",   # lit edge
+              "bodyDark":   "ff6f737b",   # shaded edge, grooves
+              "track":      "ff7c8089",   # unfilled arc / fader groove
+              "outline":    "ff25272b",
+              "pointer":    "ff1e2023",   # dark pointer on the light knob face
+              "thumb":      "ffd0d3d8",
+              "thumbLight": "fff4f5f7",
+              "thumbDark":  "ff9a9ea6",
+              "ledOff":     "ff9a9ea6",
+              "textOn":     "ff111214",
+          }
+
+          # 1.3.0: two themes, switched on the MPC by the Theme parameter (0 = Light, 1 = Dark: the order of its
+          # choices, and of the frames in every two-frame background strip). Light is the earlier silver look.
+          # The same palette as Glitch FX 1.4.0.
+          THEMES = {
+              "Light": {
+                  "text": (14, 15, 17), "muted": (61, 65, 72), "greys": dict(SILVER_GREYS),
+                  "face": 188, "bezel": ((96, 100, 108, 255), (236, 238, 242, 255)),
+                  "panel": ((214, 217, 222, 255), (196, 199, 205, 255)), "amp": 7.0,
+                  "labelText": "ff16181b", "labelMuted": "ff3d4148",
+              },
+              "Dark": {
+                  "text": (244, 246, 250), "muted": (150, 156, 166),
+                  "greys": {"bg": "ff42464d", "body": "ff4a4e56", "bodyLight": "ff9aa0aa", "bodyDark": "ff16181c",
+                            "track": "ff24272c", "outline": "ff08090b", "pointer": "fff4f6fa", "thumb": "ff6a6f78",
+                            "thumbLight": "ff9aa0aa", "thumbDark": "ff4a4e56", "ledOff": "ff9a9ea6", "textOn": "fff4f6fa"},
+                  "face": 104, "bezel": ((18, 19, 22, 255), (118, 123, 132, 255)),
+                  "panel": ((62, 66, 73, 255), (52, 55, 61, 255)), "amp": 8.5,
+                  "labelText": "fff4f6fa", "labelMuted": "ffb9bec7",
+              },
+          }
+          THEME_ORDER = ("Light", "Dark")
+          DARK_PREFIX = "dark_"                       # kit images of the Dark theme: dark_knob_uni.png ...
+          DARK_KIT = ("knob_uni", "knob_bi", "fader_h_uni", "fader_h_bi", "toggle_on", "toggle_off")   # toggles: Comb's Sync
+          THEME = THEMES["Light"]
+
+
+          def set_theme(name):
+              """Point the drawing code at a theme (text colours, greys, knob faces, panels, brushing)."""
+              global THEME, TEXT_BLACK
+              THEME = THEMES[name]
+              TEXT_BLACK = THEME["text"]
+              K.GREYS.update(THEME["greys"])
+
+          CAPTIONS = {"Light": "LIGHT", "Dark": "DARK"}
+          CAPTION_KEYS = {"Lin": "cap:LIN", "Exp": "cap:EXP", "Log": "cap:LOG", "S-Curve": "cap:S", "LP": "cap:LP", "BP": "cap:BP", "HP": "cap:HP"}
+          THEME_PAGE = "SETTINGS"
+          THEME_SLOT = (0, 0)       # 1.0.1: on SETTINGS, under the first control (no Q-Link); set in main()
+
+          # LIGHT / DARK under the Theme switch: Glitch FX's masks (Poppins Bold 16.5 px), key: (w, h, baseline, data).
+          THEME_MASKS = {
+              'cap:LIGHT': (47, 11, 11,
+                  "eNpj+P//AQMIQGmNGfe+P9kVwAgXePD/P4gNBQyoyiO+QYTnMhGjXOf7//9LMupe//+fiKI8Jibm///XQBJV+fz//ytALsrI8EJR"
+                  "jnAsivJH//9ygIyCmAN3AS7lP/6/hDmUGOWP/v/jRigHOTbmNR7lC/7/bwCy2U7+f4fT7Y8lJCR4IFzdH///r8spOPv/fzlO5SDQ"
+                  "AOVGfYfw5zERpZxBe/b9H6+3+TIwYFcOADhGB3I="),
+              'cap:DARK': (47, 11, 11,
+                  "eNpNkcErREEAxmdzeEJRij1RDhLZzT+gjVIOwkFRmwvltBwdHChxcduVciQX7UFcbMmRctjYg4strBTtWhfba7Hez8y8ee/tHGa+"
+                  "vn7zzTczAjnsh1SvcMclvDYooXw+MyNaPsv5GA6MLXfMabrbkXrcx8GZMvgqXFlKl+KJM6hGFLShkLSLl+Lze5Bz8bE/Ch3+Sdv6"
+                  "JBF64jHDd7vvf2Br2VPmKyJ8u8XhRS6jsBmHZS89BXdKvudwJkWAiyJVOR9BX3OF26B7bcLIa1GHN8lqQrTa3IfDpzDk4dlhjbxl"
+                  "Ya0OX9fdl0wkSe0P1sg3ukhXEWfae4HEiXyZqBA3Hl62dEwStkxi7JdKNOhozwrRDxcqYR9mNNNW5GfAFFiBQqeL2/ld9as7sKDw"
+                  "GJy7zKL8m5Dpeyiva/0DKTIZgg=="),
+          }
+
+          # Pre-rendered bold text (Poppins Bold, SIL OFL), 8-bit alpha, zlib + base64.
+          # key: (width, height, baseline row, data). Title 30.75 px; button names and LCD captions 16.5 px, upper case.
+          from twist_masks import MASKS as TEXT_MASKS   # noqa: E402
+
+          # --------------------------------------------------------------------------------------------
+          def h01(n):
+              """Integer hash -> 0..1."""
+              n = (int(n) * 0x9E3779B1) & 0xFFFFFFFF
+              n ^= n >> 15
+              n = (n * 0x85EBCA77) & 0xFFFFFFFF
+              n ^= n >> 13
+              return (n & 0xFFFF) / 65535.0
+
+
+          def streak(x, y, seed):
+              """About -1.2 .. +1.2: long thin horizontal brush lines, broken into short runs."""
+              row = h01(int(y) * 977 + seed)
+              run = h01(int(y) * 131 + (int(x) // 41) * 7919 + seed + 5)
+              fine = h01(int(x) * 31 + int(y) * 1009 + seed + 11)
+              return (row - 0.5) * 1.2 + (run - 0.5) * 0.9 + (fine - 0.5) * 0.25
+
+
+          def clamp8(v):
+              return max(0, min(255, int(round(v))))
+
+
+          def shade(c, d):
+              return (clamp8(c[0] + d), clamp8(c[1] + d), clamp8(c[2] + d), c[3])
+
+
+          def brushed(y0, y1, c0, c1, seed, amp=7.0):
+              """Vertical gradient c0 -> c1 with horizontal brushing on top."""
+              base = K.vgrad(y0, y1, c0, c1)
+              return lambda px, py: shade(base(px, py), streak(px, py, seed) * amp)
+
+
+          # --------------------------------------------------------------------------------------------
+          # Drawing overrides (same geometry as the SDK kit, silver surfaces)
+          # --------------------------------------------------------------------------------------------
+          def turned(cx, cy, radius, seed=3):
+              """Turned-aluminium knob face: concentric brush lines and a two-lobed highlight."""
+              light = -0.75 * math.pi
+
+              def f(px, py):
+                  dx, dy = px - cx, py - cy
+                  rad = math.hypot(dx, dy)
+                  lobes = math.cos(2.0 * (math.atan2(dy, dx) - light))
+                  ring = h01(int(rad * 2.4) + seed * 101) - 0.5
+                  fine = h01(int(px * 13) + int(py * 29) * 7 + seed) - 0.5
+                  lum = THEME["face"] + (30 if THEME["face"] > 150 else 34) * lobes * (0.35 + 0.65 * min(1.0, rad / radius)) + ring * 16 + fine * 4
+                  return (clamp8(lum), clamp8(lum + 1), clamp8(lum + 4), 255)   # a touch cool
+              return f
+
+
+          def knob_static(size, th):
+              c = K.Canvas(size, size)
+              cx = cy = size / 2.0
+              r = size / 2.0
+              ring_out, ring_in = r - 1.0, r - max(4.0, size * 0.1)
+              body_r = ring_in - max(3.0, size * 0.07)
+              K.arc(c, cx, cy, ring_in, ring_out, -K.SWEEP / 2.0, K.SWEEP / 2.0, th["track"])
+              K.circle(c, cx, cy + 1.5, body_r + 1.0, K.with_alpha(th["outline"], 150))
+              K.circle(c, cx, cy, body_r, K.light_rim(cx, cy, th["bodyLight"], th["bodyDark"]))
+              face_r = body_r - max(1.5, size * 0.035)
+              K.circle(c, cx, cy, face_r, turned(cx, cy, face_r))
+              return c, (cx, cy, ring_in, ring_out, body_r, face_r)
+
+
+          def fader_cap(g, th):
+              w, h = g["cap_len"], g["cap_th"]
+              c = K.Canvas(w + 2, h + 4)
+              K.rrect(c, 1, 3, w, h, 5.0, K.with_alpha(th["outline"], 170))
+              K.rrect(c, 1, 1, w, h, 5.0, brushed(1, 1 + h, th["thumbLight"], th["thumbDark"], 23, 6.0))
+              K.rrect_outline(c, 1, 1, w, h, 5.0, 1.0, K.with_alpha(th["outline"], 180))
+              cx = 1 + w / 2.0
+              K.capsule(c, cx, 1 + h * 0.28, cx, 1 + h * 0.72, 2.0, th["accentDark"])
+              K.capsule(c, cx, 1 + h * 0.28, cx, 1 + h * 0.72, 1.4, th["accent"])
+              return c
+
+
+          def render_button(th, on, w=120, h=44, led=True):
+              """Blue brushed key: deep blue at rest, bright lit blue when selected."""
+              c = K.Canvas(w, h)
+              rad = 8.0
+              K.rrect(c, 1, 3, w - 2, h - 4, rad, K.with_alpha(th["outline"], 150))
+              top, bottom = BTN_ON if on else BTN_OFF
+              K.rrect(c, 1, 1, w - 2, h - 4, rad, brushed(1, h - 3, top, bottom, 17, 6.0))
+              K.rrect_outline(c, 1, 1, w - 2, h - 4, rad, 2.0 if on else 1.0, BTN_EDGE_ON if on else BTN_EDGE_OFF)
+              if on and not led:
+                  K.rrect(c, 10, h - 9, w - 20, 3, 1.5, BTN_EDGE_ON)
+              if led:
+                  lx, ly, lw, lh = 11, (h - 4) / 2.0 + 1 - 9, 6, 18
+                  if on:
+                      K.rrect(c, lx - 3, ly - 3, lw + 6, lh + 6, 6.0, th["accentGlow"])
+                  K.rrect(c, lx, ly, lw, lh, 3.0, BTN_EDGE_ON if on else th["ledOff"])
+              return c.rows(), w
+
+
+          # --------------------------------------------------------------------------------------------
+          # Layout: centre every row of controls (and its Q-Link rectangle); centre the block vertically
+          # --------------------------------------------------------------------------------------------
+          GRID_GAP = gen_ui.SLOT_X[1] - gen_ui.SLOT_X[0] - gen_ui.SLOT_W      # the grid's normal gap (42 px)
+
+
+          def row_x(page, row):
+              """{column: x} of the occupied slots in a grid row, packed with the normal gap and centred."""
+              cols = [c for c in range(4)
+                      if row * 4 + c < len(page.controls) and page.controls[row * 4 + c].widget != "empty"]
+              total = len(cols) * gen_ui.SLOT_W + max(0, len(cols) - 1) * GRID_GAP
+              x0 = (gen_ui.SCREEN_W - total) // 2
+              return {c: x0 + j * (gen_ui.SLOT_W + GRID_GAP) for j, c in enumerate(cols)}
+
+
+          SEG_Y = 46          # top of the Mode buttons inside their slot (the SDK uses 54); leaves room for the names below
+
+
+          def radio_component(style, overlay_name, n):
+              """gen_ui.radio_component with the segment buttons raised to SEG_Y so their names fit inside the slot."""
+              width, xs = gen_ui.SEGMENTS[n]
+              children = [gen_ui.focus_child(style),
+                          gen_ui.entry("name", "Label", gen_ui.label_data("Name", style["muted"], 24.0), "15 8 248 34",
+                                       "No", "Show", "Always")]
+              for i, x in enumerate(xs):
+                  children.append(gen_ui.entry("seg %d" % i, "Button",
+                                               gen_ui.button_data("seg%d_on.png" % n, "seg%d_off.png" % n, i, n),
+                                               "%d %d %d 40" % (x, SEG_Y, width), "No", "Show", "Always"))
+              return gen_ui.component_definition(gen_ui.control_actions(overlay_name, double_click=False), children,
+                                                 "00000000")
+
+
+          # --------------------------------------------------------------------------------------------
+          # Page background: brushed aluminium, 1280 x 628 (the tab area, drawn 1:1), logo, title, captions
+          # --------------------------------------------------------------------------------------------
+          def write_png_rgba(path, width, rows):
+              def chunk(tag, data):
+                  body = tag + data
+                  return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+              raw = b"".join(b"\0" + bytes(r) for r in rows)
+              png = b"\x89PNG\r\n\x1a\n"
+              png += chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows), 8, 6, 0, 0, 0))
+              png += chunk(b"IDAT", zlib.compress(raw, 9))
+              png += chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+
+          def draw_logo():
+              """The invader on a black plate (a canvas with room for the drop shadow), LOGO_PLATE px square.
+              Cell geometry is measured from the supplied 512 px logo and scaled."""
+              s = LOGO_PLATE / 512.0
+              pad, size = 6, LOGO_PLATE
+              c = K.Canvas(size + 2 * pad, size + 2 * pad)
+              rad = size * 0.11
+              K.rrect(c, pad, pad + 3, size, size, rad, (0, 0, 0, 110))
+              K.rrect(c, pad, pad, size, size, rad, K.vgrad(pad, pad + size, (24, 25, 28, 255), (2, 2, 3, 255)))
+              K.rrect_outline(c, pad, pad, size, size, rad, 1.0, (112, 116, 124, 255))
+              for r, line in enumerate(LOGO):
+                  for col, ch in enumerate(line):
+                      if ch == "#":
+                          K.rrect(c, pad + (85 + 43.57 * col) * s, pad + (99 + 43.0 * r) * s, 37 * s, 37 * s, 1.0,
+                                  (248, 250, 253, 255))
+              return c, pad
+
+
+          def blend_canvas(rows, canvas, x0, y0):
+              for y in range(canvas.h):
+                  row = rows[y0 + y]
+                  for x in range(canvas.w):
+                      r, g, b, a = canvas.px[y * canvas.w + x]
+                      if a <= 0.0:
+                          continue
+                      i = (x0 + x) * 4
+                      row[i] = clamp8(row[i] + (r - row[i]) * a)
+                      row[i + 1] = clamp8(row[i + 1] + (g - row[i + 1]) * a)
+                      row[i + 2] = clamp8(row[i + 2] + (b - row[i + 2]) * a)
+
+
+          def text_size(name):
+              w, h, baseline, _ = TEXT_MASKS[name]
+              return w, h, baseline
+
+
+          def blend_text(rows, name, x0, y0, colour):
+              w, h, _baseline, packed = TEXT_MASKS[name]
+              alpha = zlib.decompress(base64.b64decode(packed))
+              for yy in range(h):
+                  row = rows[y0 + yy]
+                  for xx in range(w):
+                      a = alpha[yy * w + xx] / 255.0
+                      if a <= 0.0:
+                          continue
+                      i = (x0 + xx) * 4
+                      for k in range(3):
+                          row[i + k] = clamp8(row[i + k] + (colour[k] - row[i + k]) * a)
+
+
+          def make_background(path, page, w=1280, h=628, seed=41):
+              """1.3.0: a two-frame strip, one frame per theme (THEME_ORDER)."""
+              strip = []
+              for name in THEME_ORDER:
+                  set_theme(name)
+                  strip += page_rows(page, w, h, seed)
+              set_theme("Light")
+              write_png_rgba(path, w, strip)
+
+
+          def draw_theme_captions(rows):
+              """LIGHT / DARK under the Theme switch, baseline level with the title (as on Glitch FX)."""
+              for key, cx, baseline_y in theme_caption_spots():
+                  w, h, b, packed = THEME_MASKS[key]
+                  alpha = zlib.decompress(base64.b64decode(packed))
+                  x0, y0 = int(round(cx - w / 2.0)), int(round(baseline_y)) - b
+                  for yy in range(h):
+                      row = rows[y0 + yy]
+                      for xx in range(w):
+                          a = alpha[yy * w + xx] / 255.0
+                          if a > 0.0:
+                              i = (x0 + xx) * 4
+                              for k in range(3):
+                                  row[i + k] = clamp8(row[i + k] + (TEXT_BLACK[k] - row[i + k]) * a)
+
+
+          def page_rows(page, w, h, seed):
+              base = K.parse_argb(THEME["greys"]["bg"])
+              amp = THEME["amp"]
+              sheen = [7 * math.sin(x / 190.0 + 0.6) + 4 * math.sin(x / 53.0) + 5 * math.sin(x / 611.0) for x in range(w)]
+              runs = w // 41 + 2
+              rows = []
+              for y in range(h):
+                  fall = -((y / float(h)) - 0.5) * 8.0                  # slightly lighter at the top
+                  row_n = (h01(y * 977 + seed) - 0.5) * 1.2 * amp
+                  run_n = [(h01(y * 131 + k * 7919 + seed + 5) - 0.5) * 0.9 * amp for k in range(runs)]
+                  row = bytearray(w * 4)
+                  for x in range(w):
+                      fine = (h01(x * 31 + y * 1009 + seed + 11) - 0.5) * 0.25 * amp
+                      d = sheen[x] + fall + row_n + run_n[x // 41] + fine
+                      i = x * 4
+                      row[i] = clamp8(base[0] + d)
+                      row[i + 1] = clamp8(base[1] + d)
+                      row[i + 2] = clamp8(base[2] + d * 1.05)
+                      row[i + 3] = 255
+                  rows.append(row)
+
+              # logo, bottom right
+              logo, pad = draw_logo()
+              plate_x = w - LOGO_MARGIN - LOGO_PLATE
+              plate_y = h - LOGO_MARGIN - LOGO_PLATE
+              blend_canvas(rows, logo, plate_x - pad, plate_y - pad)
+              # title, to the left of the logo, its baseline level with the bottom of the invader artwork
+              # (its last row of cells, measured on the 512 px logo and scaled), not the edge of the plate
+              tw, th, tb = text_size("title")
+              art_bottom = plate_y + int(round((99 + 43.0 * (len(LOGO) - 1) + 37) * LOGO_PLATE / 512.0))
+              blend_text(rows, "title", plate_x - TITLE_GAP - tw, art_bottom - tb, TEXT_BLACK)
+              # names under the segment buttons
+              for text, cx, baseline_y in caption_spots(page):
+                  key = CAPTION_KEYS.get(text, text.upper())
+                  if key not in TEXT_MASKS:
+                      print('make_silver: no pre-rendered text for "%s"; that button name is not drawn.' % text)
+                      continue
+                  cw, _, cb = text_size(key)
+                  blend_text(rows, key, int(round(cx - cw / 2.0)), int(baseline_y) - cb, TEXT_BLACK)
+              if page.name == THEME_PAGE:
+                  draw_theme_captions(rows)
+              draw_twist_page(rows, page)
+              return rows
+
+
+          # --------------------------------------------------------------------------------------------
+          # 1.3.0: Light / Dark themes (as Glitch FX 1.4.0). Every control slot is there twice: the Light
+          # definition while Theme = Light, a "<definition> dark" copy (dark_* kit images, light label colours) while
+          # Theme = Dark. The page background is a two-frame strip (Light, Dark) bound to Theme.
+          # --------------------------------------------------------------------------------------------
+          _orig_build_tui = gen_ui.build_tui
+
+
+          def get_key(o, key):
+              for k, v in o:
+                  if k == key:
+                      return v
+              raise KeyError(key)
+
+
+          def recolour(value, swap):
+              """A copy of a TUI tree with every string in swap replaced (images and label colours)."""
+              if isinstance(value, gen_ui.Obj):
+                  return gen_ui.Obj((k, recolour(v, swap)) for k, v in value)
+              if isinstance(value, list):
+                  return [recolour(v, swap) for v in value]
+              if isinstance(value, str):
+                  return swap.get(value, value)
+              return value
+
+
+          def dark_name(definition):
+              return definition + " dark"
+
+
+          THEMED_SKIP = ("knob overlay", "knob overlay bipolar", "menu overlay", "sliderWithFocus")   # sliderWithFocus: a template
+
+
+          def build_tui(pages, params, style, *args, **kwargs):
+              """As gen_ui, plus the 2-way switch the Theme control uses (if no other control made it), a Dark copy of
+              every control definition, and the Theme choices."""
+              tui = _orig_build_tui(pages, params, style, *args, **kwargs)
+              pd = get_key(tui, "pageData")
+              defs = get_key(get_key(pd, "componentDefinitions"), "localComponentDefinitions")
+              if not any(get_key(d, "key") == THEME_DEF for d in defs):
+                  defs.insert(0, gen_ui.obj(("key", THEME_DEF), ("value", radio_component(style, "menu overlay", 2))))
+              base = dict((get_key(d, "key"), get_key(d, "value")) for d in defs)
+              used = {}
+              for page in pages:
+                  for c in page.controls:
+                      if c.param is not None:
+                          used.setdefault((c.definition, category(c.param.name)), None)
+              for d, lane in used:
+                  cswap = {k + ".png": lane_tag(lane) + k + ".png" for k in COLOUR_KIT}
+                  cswap[style["accent"]] = argb_hex(LANE_COLOURS[lane])
+                  defs.append(gen_ui.obj(("key", colour_def(d, lane)), ("value", recolour(base[d], cswap))))
+              light, dark = THEMES["Light"], THEMES["Dark"]
+              swap = {light["labelText"]: dark["labelText"], light["labelMuted"]: dark["labelMuted"]}
+              swap.update({k + ".png": DARK_PREFIX + k + ".png" for k in DARK_KIT})
+              for lane in range(len(LANE_COLOURS)):
+                  swap.update({lane_tag(lane) + k + ".png": DARK_PREFIX + lane_tag(lane) + k + ".png" for k in DARK_KIT[:4]})
+              for d in list(defs):
+                  key = get_key(d, "key")
+                  if key in THEMED_SKIP:
+                      continue
+                  defs.append(gen_ui.obj(("key", dark_name(key)), ("value", recolour(get_key(d, "value"), swap))))
+              repl = get_key(pd, "replacementStrings")
+              if not any(get_key(r, "key") == handle("Theme") for r in repl):
+                  repl.append(gen_ui.obj(("key", handle("Theme")), ("value", list(THEME_ORDER))))
+              assign_fn_keys(tui)
+              return tui
+
+
+          # Function keys: F1 MACROS; F2 MACRO 1-4 and F3 MACRO 5-8 (sub-tabs: press the key again to step through them);
+          # F4 TONE | MOTION, F5 TIME | SPACE (the effects, two per page); F6 SETTINGS. page -> (fnKeyIndex, fnKeySubIndex).
+          FN_KEYS = {"MACROS": (0, 0), "TONE": (3, 0), "MOTION": (3, 1), "TIME": (4, 0), "SPACE": (4, 1), "SETTINGS": (5, 0)}
+          for _m in range(8):
+              FN_KEYS["MACRO %d" % (_m + 1)] = (1 + _m // 4, _m % 4)
+          # Program Mode Q-Links (banked to the plugin rather than the screen): the 8 macros, then the effects' On switches.
+          PROGRAM_QLINKS = ["Macro %d" % m for m in range(1, 9)] + ["Filter On", "Comb On", "Mod On", "Tape On", "Stretch On",
+                                                                    "Gran On", "Delay On", "Reverb On"]
+
+
+          def set_key(o, key, value):
+              return gen_ui.Obj((k, value if k == key else v) for k, v in o)
+
+
+          def assign_fn_keys(tui):
+              pd = get_key(tui, "pageData")
+              tabs = get_key(pd, "tabs")
+              for i, t in enumerate(tabs):
+                  fk, sk = FN_KEYS[get_key(t, "tabName")]
+                  tabs[i] = set_key(set_key(t, "fnKeyIndex", fk), "fnKeySubIndex", sk)
+
+
+          THEME_DEF = "radio2"            # the Theme switch: a 2-way segment switch, like Glitch FX's
+
+
+          def theme_gate(t):
+              return ["IndexedEnabling/%d/%d/%s" % (t, len(THEME_ORDER), handle("Theme"))]
+
+
+          def themed_slot(name, definition, param_handle, x, y, invalidating=None):
+              """A control slot twice: the Light definition while Theme = Light, the Dark copy while Theme = Dark."""
+              out = []
+              for t, (suffix, d) in enumerate((("", definition), (" dark", dark_name(definition)))):
+                  out.append(gen_ui.entry(name + suffix, d, gen_ui.obj(("version", 1), ("handleName", "Data")),
+                                          "%d %d %d %d" % (x, y, gen_ui.SLOT_W, gen_ui.SLOT_H), "Yes", "Hide", "Always",
+                                          remap=[("Data", param_handle)], invalidating=(invalidating or []) + theme_gate(t)))
+              return out
+
+
+          def theme_background(page):
+              """The page background: a two-frame film strip (Light, Dark) bound to Theme, drawn first."""
+              data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", page.background),
+                                ("numFrames", len(THEME_ORDER)), ("handleName", handle("Theme")))
+              return gen_ui.entry("background", "Image", data, "0 0 %d %d" % (gen_ui.SCREEN_W, gen_ui.SCREEN_H),
+                                  "No", "Show", "Always")
+
+
+          def theme_caption_spots():
+              """[(text key, centre x, baseline y)] for LIGHT / DARK under the Theme switch."""
+              width, xs = gen_ui.SEGMENTS[2]
+              return [("cap:" + CAPTIONS[choice], THEME_SLOT[0] + x + width / 2.0, THEME_SLOT[1] + SEG_Y + 56)
+                      for choice, x in zip(THEME_ORDER, xs)]
+
+
+          def make_dark_kit(out):
+              """The kit pieces that differ in the Dark theme, as dark_<name>.png (buttons are the same blue keys)."""
+              import tempfile
+              set_theme("Dark")
+              tmp = tempfile.mkdtemp()
+              K.render_kit(tmp, "silver", None, only=list(DARK_KIT), quiet=True)
+              for name in DARK_KIT:
+                  if not os.path.isfile(os.path.join(out, name + ".png")):      # only what the Light skin uses
+                      continue
+                  shutil.copy2(os.path.join(tmp, name + ".png"), os.path.join(out, DARK_PREFIX + name + ".png"))
+              shutil.rmtree(tmp)
+              set_theme("Light")
+
+
+          _orig_build_qlinks = gen_ui.build_qlinks
+
+
+          def build_qlinks(pages, params, groups="columns"):
+              """As gen_ui, but Program Mode's Q-Links are PROGRAM_QLINKS (Theme and Quality are on no Q-Link), and the
+              Screen Mode map follows FN_KEYS' tabs / sub-tabs."""
+              q = _orig_build_qlinks(pages, params, groups)
+              for i, (k, v) in enumerate(q):
+                  if k == "Program Mode Q-Links":
+                      q[i] = (k, gen_ui.Obj(("Q-Link %d" % (n + 1), PARAMS.lookup(name, "make_silver").index)
+                                            for n, name in enumerate(PROGRAM_QLINKS)))
+                  if k == "Screen Mode Q-Links":                       # Tab / SubTab follow FN_KEYS (1-based)
+                      entries = get_key(v, "map")
+                      for j, e in enumerate(entries):
+                          fk, sk = FN_KEYS[pages[j].name]
+                          entries[j] = set_key(set_key(e, "Tab", fk + 1), "SubTab", sk + 1)
+              return q
+
+          # --------------------------------------------------------------------------------------------
+          LCD_FACE = (21, 24, 30, 255)
+          LCD_TEXT = "fff0f5ff"
+          LCD_MUTED = (143, 180, 240)
+
+
+          def lcd_panel(rows, rect):
+              px, py, pw, ph = rect
+              panel_c = K.Canvas(pw + 8, ph + 8)
+              K.rrect(panel_c, 3, 5, pw, ph, 13.0, (0, 0, 0, 70))
+              K.rrect(panel_c, 4, 4, pw, ph, 12.0, K.vgrad(4, 4 + ph, THEME["bezel"][0], THEME["bezel"][1]))
+              K.rrect(panel_c, 6, 6, pw - 4, ph - 4, 10.0, LCD_FACE)
+              blend_canvas(rows, panel_c, px - 4, py - 4)
+
+
+          def strip_entry(name, image, frames, param, rect):
+              data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", image),
+                                ("numFrames", frames), ("handleName", handle(param)))
+              return gen_ui.entry(name, "Image", data, "%d %d %d %d" % rect, "No", "Show", "Always")
+
+
+          def value_entry(name, param, rect, size=30.0, just="right verticallyCentred"):
+              text = gen_ui.obj(("version", 1),
+                                ("textStyle", gen_ui.obj(("version", 1),
+                                                         ("font", gen_ui.obj(("version", 1), ("name", gen_ui.FONT_NAME),
+                                                                             ("style", "SemiBold"), ("height", size))),
+                                                         ("colour", LCD_TEXT), ("justification", just),
+                                                         ("case", "Original"))),
+                                ("type", "Value"), ("handleName", handle(param)))
+              return gen_ui.entry(name, "Label", text, "%d %d %d %d" % rect, "No", "Show", "Always")
+
+          def make_colour_kits(out):
+              """Each lane colour's kit pieces: fc<n>_knob_uni.png ... and the Dark knobs / faders as dark_fc<n>_....
+              Only the files the TUI uses are kept (prune_images)."""
+              import tempfile
+              saved = (BTN_OFF, BTN_ON, BTN_EDGE_ON, BTN_EDGE_OFF)
+              for lane, colour in enumerate(LANE_COLOURS):
+                  set_button_colour(colour)
+                  for theme, prefix, only in (("Light", "", COLOUR_KIT), ("Dark", DARK_PREFIX, DARK_KIT[:4])):
+                      set_theme(theme)
+                      tmp = tempfile.mkdtemp()
+                      K.render_kit(tmp, "silver", argb_hex(colour), only=list(only), quiet=True)
+                      for k in only:
+                          shutil.copy2(os.path.join(tmp, k + ".png"), os.path.join(out, prefix + lane_tag(lane) + k + ".png"))
+                      shutil.rmtree(tmp)
+              set_theme("Light")
+              set_button_colour_tuple(saved)
+
+
+          def set_button_colour_tuple(saved):
+              global BTN_OFF, BTN_ON, BTN_EDGE_ON, BTN_EDGE_OFF
+              BTN_OFF, BTN_ON, BTN_EDGE_ON, BTN_EDGE_OFF = saved
+
+          def prune_images(out):
+              """Remove every PNG the final TUI.json does not use (the generic blue kit, unused page pieces)."""
+              import json
+              with open(os.path.join(out, "TUI.json"), "r", encoding="utf-8") as f:
+                  text = f.read()
+              used = set()
+
+              def walk(v):
+                  if isinstance(v, dict):
+                      for k, x in v.items():
+                          if k in ("filmStrip", "onImage", "offImage", "image") and isinstance(x, str):
+                              used.add(x)
+                          walk(x)
+                  elif isinstance(v, list):
+                      for x in v:
+                          walk(x)
+              walk(json.loads(text))
+              missing = [u for u in used if u and not os.path.isfile(os.path.join(out, u))]
+              if missing:
+                  raise SystemExit("make_silver: TUI.json uses missing images: %s" % ", ".join(sorted(missing)))
+              for name in os.listdir(out):
+                  if name.endswith(".png") and name not in used:
+                      os.remove(os.path.join(out, name))
+
+
+          # --------------------------------------------------------------------------------------------
+          # The double-tap / Enter overlays (KnobOverlay, MenuOverlay) are full-screen components whose background
+          # gen_ui sets to the page colour; on the MPC that made them near-white. Keep them on the SDK's dark colour.
+          OVERLAY_BG = "ff1e1d1e"
+
+
+          def install_theme():
+              _overlay_component = gen_ui.overlay_component
+              gen_ui.overlay_component = lambda type_name, data, _bg: _overlay_component(type_name, data, OVERLAY_BG)
+              gen_ui.tab_component = tab_component
+              gen_ui.radio_component = radio_component
+              gen_ui.qlink_rects = qlink_rects
+              gen_ui.build_qlinks = build_qlinks
+              gen_ui.build_tui = build_tui
+              set_theme("Light")
+              K.THEMES["silver"] = ACCENT
+              K.knob_static = knob_static
+              K.fader_cap = fader_cap
+              K.render_button = render_button
+
+
+          # ============================================================================================
+          # Twist FX 2.0 pages
+          # ============================================================================================
+          SX = gen_ui.SLOT_X
+          SW, SH = gen_ui.SLOT_W, gen_ui.SLOT_H
+          FX_NAMES = ("Filter", "Comb", "Mod", "Tape", "Stretch", "Granular", "Delay", "Reverb")      # display order
+          FX_LANES = (BLUE, TEAL, PURPLE, ORANGE, PINK, GREEN, YELLOW, RED)
+          FX_LETTERS = ("F", "C", "M", "T", "S", "G", "D", "R")
+          FX_PARAMS = {                     # effect settings -> effect (for the colours)
+              "Filter": ("Filter On", "Filter Type", "Filter Reso", "Filter LFO"),
+              "Comb": ("Comb On", "Comb Tune", "Comb Fdbk", "Comb Damp"),
+              "Mod": ("Mod On", "Mod Mode", "Mod Rate", "Mod Fdbk"),
+              "Tape": ("Tape On", "Flutter", "Saturation", "Tape Age"),
+              "Stretch": ("Stretch On", "Max Stretch", "Grain", "Freeze"),
+              "Granular": ("Gran On", "Gran Size", "Gran Pitch", "Gran Spray"),
+              "Delay": ("Delay On", "Delay Time", "Delay Fdbk", "Delay Tone"),
+              "Reverb": ("Reverb On", "Rev Decay", "Rev Damp", "Pre-Delay"),
+          }
+          MACROS_PAGE = "MACROS"
+          # MACROS keeps the logo's corner margin (26 px from the right / bottom edge) everywhere: 26 px from the left and
+          # top edges, and the lower wells end 26 px above the logo plate (y 474).
+          EDGE = 26
+          MACROS_KNOB_Y = (EDGE, 256)                   # MACROS: the two rows of macro knobs
+          WELL_DY, WELL_H = 108, 84                     # the send-bar wells under them (lower wells end at 448)
+          WELL_X0 = EDGE - gen_ui.SLOT_X[0]             # wells start 26 px from the left edge ...
+          WELL_W = gen_ui.SCREEN_W - EDGE - gen_ui.SLOT_X[3] - WELL_X0   # ... and the right-hand ones end where the logo does
+          BAR_W, BAR_H, BAR_STEP, BAR_FRAMES = 18, 48, 31, 21
+          BAR_TOP = 11                                  # inside the well (clear of the knob row's Q-Link rectangle)
+          LETTER_Y = 74                                 # baseline of the effect letters inside the well
+
+
+          def slot_y(page, row):
+              """Top of a grid row: MACROS has its own rows; every other page has its rows centred (+ Theme on SETTINGS)."""
+              if page.name == MACROS_PAGE:
+                  return MACROS_KNOB_Y[row]
+              ys = gen_ui.SLOT_Y
+              used = max(i // 4 for i, c in enumerate(page.controls) if c.widget != "empty") + 1
+              if page.name == THEME_PAGE:
+                  used += 1
+              block = (ys[used - 1] + SH) - ys[0]
+              return ys[row] + (gen_ui.SCREEN_H - block) // 2 - ys[0] + BLOCK_SHIFT
+
+
+          def well_rect(m):
+              col, row = (m - 1) % 4, (m - 1) // 4
+              return (SX[col] + WELL_X0, MACROS_KNOB_Y[row] + WELL_DY, WELL_W, WELL_H)
+
+
+          def bar_x(m, j):
+              wx, wy, ww, wh = well_rect(m)
+              total = 7 * BAR_STEP + BAR_W
+              return wx + (ww - total) // 2 + j * BAR_STEP
+
+
+          def tab_component(page, style):
+              children = [theme_background(page)]
+              for i, ctl in enumerate(page.controls):
+                  row, col = divmod(i, 4)
+                  if ctl.widget == "empty":
+                      continue
+                  children += themed_slot(ctl.param.name, colour_def(ctl.definition, category(ctl.param.name)),
+                                          ctl.param.handle, row_x(page, row)[col], slot_y(page, row))
+              if page.name == MACROS_PAGE:
+                  for m in range(1, 9):
+                      wx, wy, ww, wh = well_rect(m)
+                      for j, fx in enumerate(FX_NAMES):
+                          children.append(strip_entry("M%d bar %d" % (m, j), "tw_bar_%d.png" % j, BAR_FRAMES,
+                                                      "M%d %s" % (m, fx), (bar_x(m, j), wy + BAR_TOP, BAR_W, BAR_H)))
+              if page.name == THEME_PAGE:
+                  children += themed_slot("Theme", THEME_DEF, handle("Theme"), THEME_SLOT[0], THEME_SLOT[1])
+              return gen_ui.component_definition([], children, style["background"])
+
+
+          def qlink_rects(page, groups="rows"):
+              """One rectangle per row of controls, an even gap all round."""
+              pad, out = gen_ui.QLINK_PAD, []
+              for r in range(4):
+                  xs = row_x(page, r)
+                  cs = [c for c in xs if r * 4 + c < len(page.controls) and page.controls[r * 4 + c].param is not None]
+                  if not cs:
+                      continue
+                  x = max(xs[min(cs)] - pad, 2)
+                  y = max(slot_y(page, r) - pad, 2)
+                  x2 = min(xs[max(cs)] + SW + pad, gen_ui.SCREEN_W - 2)
+                  y2 = min(slot_y(page, r) + SH + pad, gen_ui.SCREEN_H - 2)
+                  out.append("%d %d %d %d" % (x, y, x2 - x, y2 - y))
+              return out
+
+
+          def caption_spots(page):
+              """[(text, centre x, baseline y)] for the names under every segmented choice switch."""
+              spots = []
+              for i, ctl in enumerate(page.controls):
+                  if ctl.widget == "empty" or not ctl.definition.startswith("radio"):
+                      continue
+                  row, col = divmod(i, 4)
+                  width, xs = gen_ui.SEGMENTS[len(ctl.param.choices)]
+                  for choice, x in zip(ctl.param.choices, xs):
+                      spots.append((choice, row_x(page, row)[col] + x + width / 2.0, slot_y(page, row) + SEG_Y + 56))
+              return spots
+
+
+          def mask_alpha(key):
+              w, h, b, packed = TEXT_MASKS[key]
+              return w, h, b, zlib.decompress(base64.b64decode(packed))
+
+
+          def paint_mask(rows, key, x0, y0, colour):
+              w, h, _b, alpha = mask_alpha(key)
+              for yy in range(h):
+                  if not 0 <= y0 + yy < len(rows):
+                      continue
+                  row = rows[y0 + yy]
+                  for xx in range(w):
+                      a = alpha[yy * w + xx] / 255.0
+                      if a <= 0.0 or not 0 <= x0 + xx < len(row) // 4:
+                          continue
+                      i = (x0 + xx) * 4
+                      for k in range(3):
+                          row[i + k] = clamp8(row[i + k] + (colour[k] - row[i + k]) * a)
+                      if len(colour) > 3:
+                          row[i + 3] = clamp8(max(row[i + 3], 255 * a))
+
+
+          def draw_twist_page(rows, page):
+              """MACROS: the dark wells under the macro knobs, each with the 8 effect letters under its send bars."""
+              if page.name != MACROS_PAGE:
+                  return
+              for m in range(1, 9):
+                  rect = well_rect(m)
+                  lcd_panel(rows, rect)
+                  for j in range(8):
+                      key = "b:" + FX_LETTERS[j]
+                      w, h, b, _ = mask_alpha(key)
+                      c = mixc(LANE_COLOURS[FX_LANES[j]], (255, 255, 255), 0.3)
+                      paint_mask(rows, key, bar_x(m, j) + (BAR_W - w) // 2, rect[1] + LETTER_Y - b, c)
+
+
+          def make_bar_strip(path, colour):
+              """A send bar: a dim track, filled from the bottom in the effect's colour; frame k = k / (frames - 1)."""
+              frames = []
+              track = (44, 50, 60, 255)
+              lit = tuple(colour) + (255,)
+              for k in range(BAR_FRAMES):
+                  fill = int(round(BAR_H * k / (BAR_FRAMES - 1.0)))
+                  c = K.Canvas(BAR_W, BAR_H)
+                  K.rrect(c, 0, 0, BAR_W, BAR_H, 4.0, track)
+                  if fill > 0:
+                      K.rrect(c, 0, BAR_H - fill, BAR_W, fill, 4.0 if fill >= 8 else fill / 2.0, lit)
+                  for y in range(BAR_H):
+                      row = bytearray(BAR_W * 4)
+                      for x in range(BAR_W):
+                          r, g, b, a = c.px[y * BAR_W + x]
+                          row[x * 4:x * 4 + 4] = bytes((clamp8(r), clamp8(g), clamp8(b), clamp8(a * 255)))
+                      frames.append(row)
+              write_png_rgba(path, BAR_W, frames)
+
+
+          def make_twist_images(out):
+              for j in range(8):
+                  make_bar_strip(os.path.join(out, "tw_bar_%d.png" % j), LANE_COLOURS[FX_LANES[j]])
+
+
+          def set_param_lanes(pages):
+              for m in range(1, 9):
+                  PARAM_LANE["Macro %d" % m] = BLUE
+                  PARAM_LANE["Curve %d" % m] = BLUE
+                  for j, fx in enumerate(FX_NAMES):
+                      PARAM_LANE["M%d %s" % (m, fx)] = FX_LANES[j]
+              for j, fx in enumerate(FX_NAMES):
+                  for p in FX_PARAMS[fx]:
+                      PARAM_LANE[p] = FX_LANES[j]
+              for n in ("Mix", "Output", "Theme"):
+                  PARAM_LANE[n] = BLUE
+
+
+          PARAMS = None       # gen_ui.ParamTable, set in main()
+
+
+          def handle(name):
+              return PARAMS.lookup(name, "make_silver").handle
+
+
+          def main(argv):
+              global PARAMS, THEME_SLOT
+              install_theme()
+              params = os.path.join(HERE, "build", "params.json")
+              ui = os.path.join(HERE, "ui.json")
+              out = os.path.join(HERE, "skins")
+              if not os.path.isfile(params):
+                  print("make_silver: build/params.json is missing. Run first:\n"
+                        '  python tools/build.py "plugins/Twist FX" --target native')
+                  return 1
+              if os.path.isdir(out):
+                  shutil.rmtree(out)
+              os.makedirs(out)
+              PARAMS = gen_ui.ParamTable(gen_ui.load_params(params))
+              pages = gen_ui.load_ui(ui, PARAMS)[0]
+              set_param_lanes(pages)
+              sp = [p for p in pages if p.name == THEME_PAGE][0]
+              THEME_SLOT = (row_x(sp, 0)[0], slot_y(sp, 1))                         # one grid row under Mix
+              done = set()
+              for page in pages:                                                     # pages sharing a background: once
+                  if page.background not in done:
+                      make_background(os.path.join(out, page.background), page)
+                      done.add(page.background)
+              gen_ui.generate(params, ui, out, assets_dir=out, quiet=False, kit_cache=None)
+              make_dark_kit(out)
+              make_colour_kits(out)
+              make_twist_images(out)
+              prune_images(out)
+              print("make_silver: wrote %s (%d files)" % (out, len(os.listdir(out))))
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main(sys.argv))
+          TWEOF
+      - name: First build (native) to list the parameters
+        run: python tools/build.py "plugins/Twist FX" --target native
+      - name: Draw the skin (Light and Dark themes)
+        run: python "plugins/Twist FX/make_silver.py"
+      - name: Build, validate, make MPC folder
+        run: python tools/build.py "plugins/Twist FX"
+      - name: Add licence and README to the MPC folder
+        run: cp "plugins/Twist FX/LICENSE.txt" "plugins/Twist FX/README.md" "plugins/Twist FX/build/"*VST*/
+      - name: Upload MPC plugin folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Twist-FX-MPC
+          path: plugins/Twist FX/build/*VST*
+          if-no-files-found: error
