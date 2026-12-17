@@ -1,0 +1,119 @@
+{
+  "vendor": "gltchsqnz",
+  "sets": [
+    {
+      "id": "fx",
+      "title": "FX",
+      "plugins": [
+        {
+          "name": "Glitch FX",
+          "artifact": "Glitch-FX-MPC"
+        },
+        {
+          "name": "Seq FX",
+          "artifact": "Seq-FX-MPC"
+        },
+        {
+          "name": "Twist FX",
+          "artifact": "Twist-FX-MPC"
+        },
+        {
+          "name": "Filth FX",
+          "artifact": "Filth-FX-MPC"
+        },
+        {
+          "name": "Rise FX",
+          "artifact": "Rise-FX-MPC"
+        }
+      ]
+    },
+    {
+      "id": "filter",
+      "title": "Filter",
+      "plugins": [
+        {
+          "name": "Comb Filter",
+          "artifact": "Comb-Filter-MPC"
+        },
+        {
+          "name": "Sync Filter",
+          "artifact": "Sync-Filter-MPC"
+        }
+      ]
+    },
+    {
+      "id": "meter",
+      "title": "Meter",
+      "plugins": [
+        {
+          "name": "Analysis Meter",
+          "artifact": "Analysis-Meter-MPC"
+        },
+        {
+          "name": "Utility Meter",
+          "artifact": "Utility-Meter-MPC"
+        }
+      ]
+    },
+    {
+      "id": "seq",
+      "title": "Seq",
+      "plugins": [
+        {
+          "name": "Arp Seq",
+          "artifact": "Arp-Seq-MPC"
+        },
+        {
+          "name": "Life Seq",
+          "artifact": "Life-Seq-MPC"
+        }
+      ]
+    },
+    {
+      "id": "edit",
+      "title": "Edit",
+      "plugins": [
+        {
+          "name": "Blofeld Edit",
+          "artifact": "Blofeld-Edit-MPC"
+        },
+        {
+          "name": "Hydra Edit",
+          "artifact": "Hydra-Edit-MPC"
+        }
+      ]
+    },
+    {
+      "id": "elektron",
+      "title": "Elektron Bridge",
+      "plugins": [
+        {
+          "name": "Digi Host",
+          "artifact": "Digi-Host-MPC"
+        },
+        {
+          "name": "Digi Track",
+          "artifact": "Digi-Track-MPC"
+        },
+        {
+          "name": "Syn Host",
+          "artifact": "Syn-Host-MPC"
+        },
+        {
+          "name": "Syn Track",
+          "artifact": "Syn-Track-MPC"
+        }
+      ]
+    },
+    {
+      "id": "mastering",
+      "title": "Mastering",
+      "plugins": [
+        {
+          "name": "Ultra Limit",
+          "artifact": "Ultra-Limit-MPC"
+        }
+      ]
+    }
+  ]
+}

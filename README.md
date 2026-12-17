@@ -99,6 +99,22 @@ Third-party plugins run inside the MPC application without protection. A bug can
 New features and fixes are described in the SDK [changelog](docs/changelog.md).
 
 
+## Releasing the plugins in sets
+
+The plugins built by `.github/workflows/build-*.yml` are released in sets by **Actions -> Release plugin sets -> Run workflow**: pick a set (or `all`) and a version. Each set gets its own release, tagged `<set>-v<version>` (e.g. `fx-v1.0`), with one zip per plugin, a zip of the whole set and install notes. Sets are defined in `.github/release-sets/sets.json`:
+
+| Set | Plugins |
+|---|---|
+| `fx` | Glitch FX, Seq FX, Twist FX, Filth FX, Rise FX |
+| `filter` | Comb Filter, Sync Filter |
+| `meter` | Analysis Meter, Utility Meter |
+| `seq` | Arp Seq, Life Seq |
+| `edit` | Blofeld Edit, Hydra Edit |
+| `elektron` | Digi Host, Digi Track, Syn Host, Syn Track |
+| `mastering` | Ultra Limit |
+
+The Blofeld and Hydra MIDI test plugins are not released. An existing tag is never overwritten: run again with a new version.
+
 ## Licence
 
 MIT. Contains no Steinberg VST SDK code. "VST" is a trademark of Steinberg Media Technologies GmbH. See `LICENSE` and `docs/faq-and-legal.md`.

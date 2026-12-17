@@ -1,0 +1,143 @@
+name: Release plugin sets
+
+# Builds a set of plugins with their own build-*.yml workflows and publishes it as a GitHub release:
+# one zip per plugin plus one zip of the whole set, with install notes. Which plugins belong to which
+# set is in .github/release-sets/sets.json (keep the "if:" lines below in step with it).
+# Run it from the Actions tab: "Release plugin sets" -> Run workflow -> pick a set and a release version.
+# Each set is tagged <set>-v<version> (for example fx-v1.0); a tag that already exists is never overwritten.
+
+on:
+  workflow_dispatch:
+    inputs:
+      set:
+        description: "Which set to release"
+        type: choice
+        options: [all, fx, filter, meter, seq, edit, elektron, mastering]
+        default: all
+      version:
+        description: "Release version for the set (the tag becomes <set>-v<version>)"
+        type: string
+        default: "1.0"
+      draft:
+        description: "Create the releases as drafts (publish them yourself from the Releases page)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  glitch-fx:
+    if: inputs.set == 'all' || inputs.set == 'fx'
+    uses: ./.github/workflows/build-glitch-fx.yml
+
+  seq-fx:
+    if: inputs.set == 'all' || inputs.set == 'fx'
+    uses: ./.github/workflows/build-seq-fx.yml
+
+  twist-fx:
+    if: inputs.set == 'all' || inputs.set == 'fx'
+    uses: ./.github/workflows/build-twist-fx.yml
+
+  filth-fx:
+    if: inputs.set == 'all' || inputs.set == 'fx'
+    uses: ./.github/workflows/build-filth-fx.yml
+
+  rise-fx:
+    if: inputs.set == 'all' || inputs.set == 'fx'
+    uses: ./.github/workflows/build-rise-fx.yml
+
+  comb-filter:
+    if: inputs.set == 'all' || inputs.set == 'filter'
+    uses: ./.github/workflows/build-comb-filter.yml
+
+  sync-filter:
+    if: inputs.set == 'all' || inputs.set == 'filter'
+    uses: ./.github/workflows/build-sync-filter.yml
+
+  analysis-meter:
+    if: inputs.set == 'all' || inputs.set == 'meter'
+    uses: ./.github/workflows/build-analysis-meter.yml
+
+  utility-meter:
+    if: inputs.set == 'all' || inputs.set == 'meter'
+    uses: ./.github/workflows/build-utility-meter.yml
+
+  arp-seq:
+    if: inputs.set == 'all' || inputs.set == 'seq'
+    uses: ./.github/workflows/build-arp-seq.yml
+
+  life-seq:
+    if: inputs.set == 'all' || inputs.set == 'seq'
+    uses: ./.github/workflows/build-life-seq.yml
+
+  blofeld-edit:
+    if: inputs.set == 'all' || inputs.set == 'edit'
+    uses: ./.github/workflows/build-blofeld-edit.yml
+
+  hydra-edit:
+    if: inputs.set == 'all' || inputs.set == 'edit'
+    uses: ./.github/workflows/build-hydra-edit.yml
+
+  digi-host:
+    if: inputs.set == 'all' || inputs.set == 'elektron'
+    uses: ./.github/workflows/build-digi-host.yml
+
+  digi-track:
+    if: inputs.set == 'all' || inputs.set == 'elektron'
+    uses: ./.github/workflows/build-digi-track.yml
+
+  syn-host:
+    if: inputs.set == 'all' || inputs.set == 'elektron'
+    uses: ./.github/workflows/build-syn-host.yml
+
+  syn-track:
+    if: inputs.set == 'all' || inputs.set == 'elektron'
+    uses: ./.github/workflows/build-syn-track.yml
+
+  ultra-limit:
+    if: inputs.set == 'all' || inputs.set == 'mastering'
+    uses: ./.github/workflows/build-ultra-limit.yml
+
+  release:
+    needs: [glitch-fx, seq-fx, twist-fx, filth-fx, rise-fx, comb-filter, sync-filter, analysis-meter, utility-meter, arp-seq, life-seq, blofeld-edit, hydra-edit, digi-host, digi-track, syn-host, syn-track, ultra-limit]
+    # Runs when every selected build passed (builds outside the chosen set are skipped, which is fine).
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the plugin folders built above
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "*-MPC"
+          path: artifacts
+      - name: Make the zips and release notes
+        env:
+          SET: ${{ inputs.set }}
+          VERSION: ${{ inputs.version }}
+        run: python .github/release-sets/make_release.py --set "$SET" --version "$VERSION" --artifacts artifacts --out dist
+      - name: Publish the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -e
+          for dir in dist/*/; do
+            tag=$(cat "$dir/tag")
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "::error::Release $tag already exists. Run again with a new version."
+              exit 1
+            fi
+          done
+          for dir in dist/*/; do
+            tag=$(cat "$dir/tag"); title=$(cat "$dir/title")
+            flags=""
+            if [ "$DRAFT" = "true" ]; then flags="--draft"; fi
+            gh release create "$tag" $flags --target "$GITHUB_SHA" --title "$title" --notes-file "$dir/notes.md" "$dir"/*.zip
+            echo "Released $tag"
+          done

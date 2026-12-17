@@ -12,6 +12,7 @@ on:
     paths:
       - ".github/workflows/build-hydra-edit.yml"
   workflow_dispatch:   # lets you press "Run workflow" from the Actions tab
+  workflow_call:       # lets "Release plugin sets" (release-sets.yml) build this plugin
 
 jobs:
   build:
