@@ -444,11 +444,13 @@ jobs:
           Retrig x2 - x8 repeats inside the row and on through longer notes, never faster than 1/128 notes; Ramp fades in or out.
 
           ## USB computer keyboard
-          Turn Keyboard on (SETTINGS). Exclusive (on unless switched off) keeps the keys from the MPC, which would otherwise change tabs. Letters by position, as on a tracker: Z S X D C .. and
+          Turn Keyboard on (SETTINGS). Exclusive keeps the keys from the MPC. Letters by position, as on a tracker: Z S X D C .. and
           Q 2 W 3 E .. play notes from Octave. A = note off, Space = Record, arrows / Tab / Page Up / Down / Home / End move, Delete
           clears (with Record), - = change Octave, [ ] change Pattern, F1-F8 mute, Ctrl+C / V / Z copy, paste, undo. Keys are never stored.
 
-          Step values (the column being edited is lit on the STEP page; works with Record on or off):
+          Step values: press F9 for Step Edit, and again when done. While it is on, the column being edited is lit on the STEP page.
+          Tapping a step on PATTERN switches it off. While it is off the keys below do nothing, except that Shift + Tab still works and
+          Shift + arrows / Page Up / Down move the cursor as without Shift. Works with Record on or off:
           - Shift + Left / Right: choose the column. Shift + Up / Down: change the value. Shift + Page Up / Down: bigger steps.
           - Shift + Delete: reset that value. Shift + Tab: the track to the left.
           - Number pad: type the value. Note = MIDI number (60 = C-4), Len = rows (0 = Hold), Cond 2 then 4 = 2:4, Arp / Chord 3 then
@@ -465,7 +467,8 @@ jobs:
           - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
             no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
             A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
-            a pattern paste. Slowing a track down while playing no longer silences it. Exclusive is on by default, so the USB keyboard no longer changes tabs (saved projects keep their setting).
+            a pattern paste. Slowing a track down while playing no longer silences it. The keys that edit step values (Shift + arrows, number pad) only work with
+            Step Edit on (F9), so they cannot change the STEP page unseen from PATTERN.
           - 1.3.0: one MIDI port by default (less CPU), and only the ports in use are opened. Output reads Ch 9 - 16 with one port. Titles centred.
           - 1.2.0: Output per step: play another track's instrument, or one of eight extra ports (Out 9 - 16), shown in colour.
           - 1.1.0: Delay is now Timing, early as well as late (existing steps keep their delay). Step values can be edited from the
@@ -1868,7 +1871,7 @@ jobs:
                   addParam(hidden(choiceParam("rec_time", "Rec Timing", {"Row", "Exact"}, 0)));
                   addParam(hidden(choiceParam("bend", "Bend Range", {"2", "12", "24", "48"}, 0)));
                   addParam(hidden(boolParam("keyboard", "Keyboard", false)));
-                  addParam(hidden(boolParam("exclusive", "Exclusive", true)));
+                  addParam(hidden(boolParam("exclusive", "Exclusive", false)));
                   addParam(hidden(choiceParam("output", "MIDI Out", {"8 Ports", "1 Port"}, 1)));
                   addParam(hidden(choiceParam("scope", "Scope", {"Step", "Track", "Pattern"}, 0)));
                   addParam(hidden(choiceParam("theme", "Theme", {"Light", "Dark"}, 1)));
@@ -2279,6 +2282,7 @@ jobs:
                       if (code == 46) action(kKeyCopy); else if (code == 47) action(kKeyPaste); else if (code == 44) action(kKeyUndo);
                       return;
                   }
+                  if (code == 67) { stepEdit_ = !stepEdit_; typed_ = -1; return; }             // F9
                   if (stepKey(code)) return;
                   // tracker layout by key position: Z S X D C .. is one octave, Q 2 W 3 E .. the next
                   static const int lo[] = {44, 31, 45, 32, 46, 47, 34, 48, 35, 49, 36, 50};
@@ -2313,10 +2317,19 @@ jobs:
               }
 
               // ---- the step knobs from the keyboard: Shift + arrows, and the number pad ---------------------------------------
+              // Only with Step Edit on (F9): a plugin is not told which page is shown, and on PATTERN these keys would change the
+              // STEP page unseen. With it off Shift is ignored, so that a Shift held by accident still moves the cursor.
               bool stepKey(int code)
               {
                   static const int big[kNumKnobs] = {12, 10, 4, 6, 8, 10, 2, 1, 4, 16, 4};
                   static const int pad[] = {82, 79, 80, 81, 75, 76, 77, 71, 72, 73};          // number pad 0 - 9
+                  if (!stepEdit_)
+                  {
+                      if (shift_ && code == 15) { moveTo(row_, track_ - 1); return true; }                    // Shift + Tab
+                      if (shift_ && (code == 111 || code == 14)) return true;                                 // never the whole step
+                      for (int p : pad) if (p == code) return true;
+                      return code == 78 || code == 74 || code == 83 || code == 55 || code == 96;
+                  }
                   if (shift_) switch (code)
                   {
                       case 105: field_ = (field_ + kNumKnobs - 1) % kNumKnobs; typed_ = -1; return true;
@@ -2496,6 +2509,7 @@ jobs:
                       const int r = i < kView * kTracks ? i / kTracks : i - kView * kTracks;
                       const int row = windowRow(r);
                       if (row < 0) continue;
+                      if (i < kView * kTracks) stepEdit_ = false;             // a cell of PATTERN: that page is shown
                       const int keep = top_;
                       moveTo(row, i < kView * kTracks ? i % kTracks : track_);
                       top_ = keep;
@@ -2616,7 +2630,7 @@ jobs:
               void refresh()                                           // every 256 samples
               {
                   report(kKeyLit, (float)lit_);
-                  report(kField, getInt(kKeyboard) ? (float)(field_ + 1) : 0.0f);
+                  report(kField, getInt(kKeyboard) && stepEdit_ ? (float)(field_ + 1) : 0.0f);
                   const int len = patLen(), ep = editPat();
                   const bool here = player_.playing() && player_.current() == ep;
                   if (following())
@@ -2715,7 +2729,7 @@ jobs:
               int echoPos_ = 0, timing_ = 0;
               double typedTime_ = 0;
               int field_ = 0, typed_ = -1, typedAt_ = -1;              // the column the keyboard edits, the number being typed
-              bool wasMpc_ = false, wasGoing_ = false, browse_ = false, ctrl_ = false, shift_ = false;
+              bool wasMpc_ = false, wasGoing_ = false, browse_ = false, stepEdit_ = false, ctrl_ = false, shift_ = false;
               int row_ = 0, track_ = 0, top_ = 0, lastNote_ = 62, lastPattern_ = 1;
               uint16_t audition_[128];
               uint8_t keyNote_[256];
