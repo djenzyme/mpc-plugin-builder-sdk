@@ -444,7 +444,7 @@ jobs:
           Retrig x2 - x8 repeats inside the row and on through longer notes, never faster than 1/128 notes; Ramp fades in or out.
 
           ## USB computer keyboard
-          Turn Keyboard on (SETTINGS). Exclusive keeps the keys from the MPC. Letters by position, as on a tracker: Z S X D C .. and
+          Turn Keyboard on (SETTINGS). Exclusive (on unless switched off) keeps the keys from the MPC, which would otherwise change tabs. Letters by position, as on a tracker: Z S X D C .. and
           Q 2 W 3 E .. play notes from Octave. A = note off, Space = Record, arrows / Tab / Page Up / Down / Home / End move, Delete
           clears (with Record), - = change Octave, [ ] change Pattern, F1-F8 mute, Ctrl+C / V / Z copy, paste, undo. Keys are never stored.
 
@@ -465,7 +465,7 @@ jobs:
           - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
             no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
             A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
-            a pattern paste. Slowing a track down while playing no longer silences it.
+            a pattern paste. Slowing a track down while playing no longer silences it. Exclusive is on by default, so the USB keyboard no longer changes tabs (saved projects keep their setting).
           - 1.3.0: one MIDI port by default (less CPU), and only the ports in use are opened. Output reads Ch 9 - 16 with one port. Titles centred.
           - 1.2.0: Output per step: play another track's instrument, or one of eight extra ports (Out 9 - 16), shown in colour.
           - 1.1.0: Delay is now Timing, early as well as late (existing steps keep their delay). Step values can be edited from the
@@ -1868,7 +1868,7 @@ jobs:
                   addParam(hidden(choiceParam("rec_time", "Rec Timing", {"Row", "Exact"}, 0)));
                   addParam(hidden(choiceParam("bend", "Bend Range", {"2", "12", "24", "48"}, 0)));
                   addParam(hidden(boolParam("keyboard", "Keyboard", false)));
-                  addParam(hidden(boolParam("exclusive", "Exclusive", false)));
+                  addParam(hidden(boolParam("exclusive", "Exclusive", true)));
                   addParam(hidden(choiceParam("output", "MIDI Out", {"8 Ports", "1 Port"}, 1)));
                   addParam(hidden(choiceParam("scope", "Scope", {"Step", "Track", "Pattern"}, 0)));
                   addParam(hidden(choiceParam("theme", "Theme", {"Light", "Dark"}, 1)));
