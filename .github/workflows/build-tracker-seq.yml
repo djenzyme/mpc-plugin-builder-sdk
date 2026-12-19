@@ -51,7 +51,7 @@ jobs:
           {
             "name": "Tracker Seq",
             "manufacturer": "gltchsqnz",
-            "version": "1.3.0",
+            "version": "1.3.1",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GTrk",
@@ -462,6 +462,10 @@ jobs:
           - CPU: low; the screen is the heavy part, most of all with Follow = Scroll.
 
           ## Changes
+          - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
+            no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
+            A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
+            a pattern paste. Slowing a track down while playing no longer silences it.
           - 1.3.0: one MIDI port by default (less CPU), and only the ports in use are opened. Output reads Ch 9 - 16 with one port. Titles centred.
           - 1.2.0: Output per step: play another track's instrument, or one of eight extra ports (Out 9 - 16), shown in colour.
           - 1.1.0: Delay is now Timing, early as well as late (existing steps keep their delay). Step values can be edited from the
@@ -1794,6 +1798,7 @@ jobs:
 
           namespace {
           constexpr int kView = 16, kNumKnobs = 11, kNumKeys = 15, kCols = 8;
+          constexpr double kAhead = 0.015;                             // steps are worked out this many seconds before they are due
           enum
           {
               // set by presets
@@ -1888,7 +1893,7 @@ jobs:
                   addParam(hidden(intParam("curtrack", "Cur Track", 0, kTracks - 1, 0)));
                   each(kTracks, "play%d", "Play %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kView, 0)); });
                   each(kView, "rowno%d", "Row No %d", [](auto i, auto n, int r) { return hidden(intParam(i, n, 0, kRows, r + 1)); });
-                  addParam(hidden(intParam("port", "MIDI Port", 0, 4, 0)));
+                  addParam(hidden(intParam("port", "MIDI Port", 0, 10004, 0)));
                   addParam(hidden(intParam("device", "USB Keys", 0, 99, 0)));
                   addParam(hidden(intParam("range", "Range", 0, kRows, 1)));
                   addParam(hidden(intParam("now", "Playing", 0, kPatterns, 0)));
@@ -1920,7 +1925,6 @@ jobs:
                   preset("Arp Slides", 5, {{kPatLen, 32}});
                   std::memset(audition_, 0, sizeof(audition_));
                   std::memset(keyNote_, 0, sizeof(keyNote_));
-                  for (double& d : sentAt_) d = -1e9;
                   for (float& f : shown_) f = -1;
               }
 
@@ -1928,7 +1932,7 @@ jobs:
               {
                   PluginInfo i;
                   i.name = "Tracker Seq"; i.vendor = "gltchsqnz"; i.uniqueId = MPC_FOURCC('G', 'T', 'r', 'k');
-                  i.version = 1300; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
+                  i.version = 1310; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
                   return i;
               }
 
@@ -1949,7 +1953,7 @@ jobs:
                   else if (loaded) loadDemo(getInt(kDemo));
                   resync();
                   blocked_.store(false, std::memory_order_release);
-                  estNs_ = 0;
+                  estNs_ = 0; offNs_ = 0;
                   if (!loaded && !chunk) return;                    // a plain resume keeps everything
                   undoNum_ = 0; undoCell_ = -1;
                   row_ = track_ = top_ = 0; browse_ = false; lit_ = 0;
@@ -1994,9 +1998,12 @@ jobs:
                   const int n = ctx.numFrames;
                   keys_.want(getInt(kKeyboard) > 0, getInt(kExclusive) > 0);
                   const double perSample = 1.0e9 / ctx.sampleRate;
-                  // when this block starts to play, smoothed against the wobble of the callback
-                  const double now = (double)monoNs();
-                  if (estNs_ == 0 || std::fabs(now - estNs_) > 2.0e7) estNs_ = now; else estNs_ += (now - estNs_) * 0.01;
+                  // when this block starts to play, smoothed against the wobble of the callback. A hiccup is ridden out (the blocks
+                  // catch up afterwards); only a clock that stays away for 0.2 s, or is far off, is taken as a new one
+                  const double now = (double)monoNs(), off = now - estNs_;
+                  offNs_ = std::fabs(off) > 2.0e7 ? offNs_ + n * perSample : 0;
+                  if (estNs_ == 0 || std::fabs(off) > 2.5e8 || offNs_ > 2.0e8) { estNs_ = now; offNs_ = 0; }
+                  else estNs_ += std::min(2.0e6, std::max(-2.0e6, off)) * std::min(1.0, n / 12800.0);
                   const double blockNs = estNs_ + n * perSample;
                   estNs_ += n * perSample;
 
@@ -2014,27 +2021,33 @@ jobs:
                   const bool go = withMpc || getInt(kRun) == 1;
                   if (go)
                   {
-                      if (withMpc != wasMpc_ && player_.playing()) player_.stop(clock_);  // the MPC took over, or let go
+                      if (withMpc != wasMpc_ && player_.playing()) player_.stop(front_);  // the MPC took over, or let go
                       if (withMpc) free_ = tp.ppqPos;
                       else if (!player_.playing()) free_ = 0;
-                      player_.block(clock_, n, free_, per);
+                      if (!player_.playing()) { front_ = clock_; midi_.clearLate(); }
+                      // The player works ahead of the sound, up to front_, so that a hiccup of the MPC does not make a step late. Not
+                      // with Seq Loop = Restart: there the steps just after a loop point are only known once it has been passed.
+                      const int ahead = player_.s.restart ? 0 : (int)(kAhead * ctx.sampleRate);
+                      const int todo = (int)(clock_ + n + ahead - front_);
+                      if (todo > 0)
+                      {
+                          player_.block(front_, todo, free_ + (front_ - clock_) * per, per, n);
+                          front_ += todo;
+                      }
+                      clockMs_ = player_.clockError() / per / ctx.sampleRate * 1000.0;
                       free_ += n * per;
                   }
-                  else if (player_.playing()) player_.stop(clock_);
+                  else if (player_.playing()) player_.stop(front_);
                   wasMpc_ = withMpc;
                   if (go != wasGoing_) { wasGoing_ = go; browse_ = false; }
 
+                  send(0, blockNs, perSample, stepNs_);
+                  const int live = player_.numOut;
                   for (int i = 0; i < ctx.numMidiEvents; ++i) midiIn(ctx.midi[i]);
                   for (int k = keys_.pop(); k != 0; k = keys_.pop()) usbKey(k < 0 ? -k : k, k > 0);
 
-                  // all that leaves in this block, in the order of time
-                  Out* o = player_.out;
-                  std::stable_sort(o, o + player_.numOut, Order());
-                  for (int i = 0; i < player_.numOut; ++i)
-                  {
-                      if ((o[i].status & 0xF0) == 0x90) sentAt_[o[i].d1 & 127] = o[i].at;
-                      midi_.push((uint64_t)(blockNs + (o[i].at - clock_) * perSample), o[i].port, o[i].status, o[i].d1, o[i].d2);
-                  }
+                  send(live, blockNs, perSample, liveNs_);
+                  midi_.flush();
 
                   clock_ += n;
                   knobGuard_ = std::max(0, knobGuard_ - n);
@@ -2066,7 +2079,12 @@ jobs:
                       case kPattern: out = two(k); return true;
                       case kOctave: out = "C-" + std::to_string(k); return true;
                       case kBendRange: out = "+/-" + std::to_string(kBends[k & 3]); return true;
-                      case kPort: { static const char* const s[] = {"Off", "Opening", "Ready", "No ALSA", "Failed"}; out = s[k < 0 || k > 4 ? 0 : k]; return true; }
+                      case kPort: if (k > 4)                                 // while it plays: L = latest note, C = unevenest clock, in ms
+                      {
+                          char b[32]; std::snprintf(b, sizeof(b), "L%.1f C%.1f", (k - 5) / 100 / 10.0, (k - 5) % 100 / 10.0);
+                          out = b; return true;
+                      }
+                      { static const char* const s[] = {"Off", "Opening", "Ready", "No ALSA", "Failed"}; out = s[k < 0 || k > 4 ? 0 : k]; return true; }
                       case kDevice: out = keys_.text(); return true;
                       case kRange: out = std::to_string(std::max(0, k - 1)) + "-" + std::to_string(std::min(kRows, k + 14)); return true;
                       case kNowPlaying: out = k ? two(k) : "-"; return true;
@@ -2077,6 +2095,27 @@ jobs:
           private:
               // Only by time: what one track does at the same instant is already in the right order (note off, then on).
               struct Order { bool operator()(const Out& a, const Out& b) const { return a.at < b.at; } };
+
+              // What was added to player_.out since number first leaves, in the order of time. last: one source never goes back in time,
+              // even when the estimate of the block's time moves a little.
+              void send(int first, double blockNs, double perSample, double& last)
+              {
+                  Out* o = player_.out;
+                  std::stable_sort(o + first, o + player_.numOut, Order());
+                  for (int i = first; i < player_.numOut; ++i)
+                  {
+                      if ((o[i].status & 0xF0) == 0x90) { echo_[echoPos_] = Echo{o[i].at, o[i].d1, o[i].d2}; echoPos_ = (echoPos_ + 1) % kEcho; }
+                      last = std::max(last, blockNs + (o[i].at - clock_) * perSample);
+                      midi_.push((uint64_t)last, o[i].port, o[i].status, o[i].d1, o[i].d2);
+                  }
+              }
+              // Did this note come from here? Each note sent can come back once, within 40 ms, as it was sent.
+              bool isEcho(int note, int vel, double at)
+              {
+                  for (Echo& e : echo_)
+                      if (e.note == note && e.vel == vel && at - e.at > -fs_ * 0.002 && at - e.at < fs_ * 0.04) { e.note = -1; return true; }
+                  return false;
+              }
 
               static int knobParam(int i) { return i < 10 ? kKnob + i : kOutKnob; }
               int getInt(int i) const { return (int)std::lround(get(i)); }
@@ -2156,6 +2195,8 @@ jobs:
                   undoPos_ = (undoPos_ + 1) % kUndo;
                   undo_[undoPos_] = pat_[editPat()];
                   undoPat_[undoPos_] = editPat();
+                  undoLen_[undoPos_] = patLen();
+                  undoLength_[undoPos_] = false;
                   undoNum_ = std::min(kUndo, undoNum_ + 1);
               }
               int cellId() const { return (editPat() * kRows + row_) * kTracks + track_; }
@@ -2216,7 +2257,7 @@ jobs:
                   if (e.isNoteOn())
                   {
                       // If this track listens to its own ports, what comes back must not go round again.
-                      if (at - sentAt_[e.note() & 127] < fs_ * 0.04) return;
+                      if (isEcho(e.note(), e.velocity(), at)) return;
                       play(e.note(), e.velocity(), at);
                   }
                   else if (e.isNoteOff()) playOff(e.note(), at);
@@ -2402,7 +2443,7 @@ jobs:
                           remember(-1);
                           if (clipScope_ == 0) { p.c[row_][track_] = clip_.c[clipRow_][clipTrack_]; moveTo(row_ + getInt(kAdvance), track_); }
                           else if (clipScope_ == 1) for (int r = 0; r < kRows; ++r) p.c[r][track_] = clip_.c[r][clipTrack_];
-                          else { p = clip_; write(kPatLen + editPat(), (float)clipLen_); }
+                          else { undoLength_[undoPos_] = true; p = clip_; write(kPatLen + editPat(), (float)clipLen_); }
                           break;
                       case kKeyClear:
                           remember(-1);
@@ -2410,6 +2451,7 @@ jobs:
                       case kKeyUndo:
                           if (undoNum_ == 0) break;
                           pat_[undoPat_[undoPos_]] = undo_[undoPos_];
+                          if (undoLength_[undoPos_]) write(kPatLen + undoPat_[undoPos_], (float)undoLen_[undoPos_]);
                           undoPos_ = (undoPos_ + kUndo - 1) % kUndo; --undoNum_; undoCell_ = -1;
                           break;
                       case kKeyNoteUp: transpose(1); break;
@@ -2421,6 +2463,7 @@ jobs:
                       case kKeyDouble:                                // twice as long, the second half a copy of the first
                           if (len * 2 > kRows) break;
                           remember(-1);
+                          undoLength_[undoPos_] = true;                   // Undo puts the length back as well
                           for (int r = 0; r < len; ++r) for (int t = 0; t < kTracks; ++t) p.c[r + len][t] = p.c[r][t];
                           write(kPatLen + editPat(), (float)(len * 2));
                           break;
@@ -2522,15 +2565,13 @@ jobs:
                   if (portMode_ < 0) portMode_ = one;
                   midi_.enable(true, portMode_ == 1);
                   if (one == portMode_) return;
-                  player_.releaseAll(clock_);                          // through the ports that are about to go
-                  for (int n = 0; n < 128; ++n) playOff(n, clock_);
-                  for (int i = 0; i < player_.numOut; ++i)
-                  {
-                      const Out& o = player_.out[i];
-                      midi_.push((uint64_t)blockNs, o.port, o.status, o.d1, o.d2);
-                  }
+                  const double at = player_.playing() ? std::max(clock_, front_) : clock_;       // after the steps already sent ahead
+                  player_.releaseAll(at);                              // through the ports that are about to go
+                  for (int n = 0; n < 128; ++n) playOff(n, at);
+                  send(0, blockNs, 1.0e9 / fs_, stepNs_);
+                  liveNs_ = std::max(liveNs_, stepNs_);
                   player_.numOut = 0;
-                  if (!midi_.setMode((uint64_t)blockNs, one == 1)) return;     // full: again in the next block
+                  if (!midi_.setMode((uint64_t)std::max(stepNs_, blockNs + (at - clock_) * 1.0e9 / fs_), one == 1)) return;     // full: again in the next block
                   portMode_ = one;
                   shown_[kOutKnob] = -1;                               // Ch 9 - 16 or Out 9 - 16
               }
@@ -2649,20 +2690,29 @@ jobs:
                   }
                   if (++slow_ < (int)(fs_ / 2560.0)) return;
                   slow_ = 0;
-                  report(kPort, (float)midi_.state());
+                  const auto tenths = [](double ms) { return std::min(99, (int)std::lround(ms * 10)); };
+                  const bool ready = midi_.state() == AlsaMidiOut::kReady;
+                  if (ready && player_.playing()) timing_ = 5 + tenths(midi_.lateMs()) * 100 + tenths(clockMs_);     // stays after Stop
+                  report(kPort, (float)(ready && timing_ ? timing_ : (int)midi_.state()));
                   report(kDevice, (float)keys_.version());
                   report(kNowPlaying, player_.playing() ? (float)(player_.current() + 1) : 0.0f);
               }
 
               static constexpr int kUndo = 16;
               Pattern pat_[kPatterns], stage_[kPatterns], clip_, undo_[kUndo];
+              int undoLen_[kUndo] = {}; bool undoLength_[kUndo] = {};
               int undoPat_[kUndo] = {}, undoPos_ = 0, undoNum_ = 0, undoCell_ = -1;
               int clipScope_ = -1, clipRow_ = 0, clipTrack_ = 0, clipLen_ = 16;
               Player player_;
               AlsaMidiOut midi_;
               UsbKeys keys_;
               std::atomic<bool> loaded_{false}, staged_{false}, blocked_{false};
-              double fs_ = 44100.0, clock_ = 0, estNs_ = 0, free_ = 0, sentAt_[128];
+              double fs_ = 44100.0, clock_ = 0, estNs_ = 0, free_ = 0, offNs_ = 0;
+              double front_ = 0, stepNs_ = 0, liveNs_ = 0, clockMs_ = 0;   // front_: the steps are worked out up to this sample
+              struct Echo { double at = -1e9; int note = -1, vel = 0; };
+              static constexpr int kEcho = 64;
+              Echo echo_[kEcho];
+              int echoPos_ = 0, timing_ = 0;
               double typedTime_ = 0;
               int field_ = 0, typed_ = -1, typedAt_ = -1;              // the column the keyboard edits, the number being typed
               bool wasMpc_ = false, wasGoing_ = false, browse_ = false, ctrl_ = false, shift_ = false;
@@ -2694,15 +2744,20 @@ jobs:
           // Threads: the audio thread only pushes events into a lock-free ring (time-stamped with CLOCK_MONOTONIC);
           // a sender thread owns the ALSA handle, opens it, and sends each event when its time comes.
           // 1.1.2 (Arp Seq): the sender thread no longer polls every millisecond. With nothing queued it sleeps on a futex
-          // until push() / enable() / stop() wakes it; with an event queued it sleeps until that event is due.
+          // until flush() / enable() / stop() wakes it; with an event queued it sleeps until that event is due.
+          // 1.3.1: events may be queued well ahead and out of order (a pad played now, between steps queued earlier): the sender
+          // sorts them by time. It asks for real-time priority, below the audio's, and goes on without it if that is refused.
 
           #pragma once
+          #include <algorithm>
           #include <atomic>
           #include <cstdint>
           #include <cstring>
           #include <cstdio>
           #include <thread>
           #include <dlfcn.h>
+          #include <pthread.h>
+          #include <sched.h>
           #include <time.h>
           #include <unistd.h>
           #include <sys/syscall.h>
@@ -2762,9 +2817,13 @@ jobs:
                   Ev& e = ring_[w % kRing];
                   e.due = dueNs; e.port = port; e.status = status; e.d1 = d1; e.d2 = d2;
                   write_.store(w + 1, std::memory_order_release);
-                  wake(false);                                               // a syscall only if the sender is asleep
                   return true;
               }
+              void flush() { wake(false); }                                  // after the block's events: a syscall only if the sender is asleep
+
+              // The latest a note has left after its time, in ms, since clearLate().
+              float lateMs() const { return (float)lateMax_.load(std::memory_order_relaxed) / 1000.0f; }
+              void clearLate() { lateMax_.store(0, std::memory_order_relaxed); }
 
           private:
               struct Ev { uint64_t due; uint8_t port, status, d1, d2; };
@@ -2785,8 +2844,11 @@ jobs:
 
               bool needsOpen() const { return wanted_.load(std::memory_order_relaxed) && !seq_ && state_.load() == kOff; }
 
-              // Nothing queued: sleep until woken (no timeout, so no timespec ABI questions on 32-bit ARM).
-              void idleWait()
+              // The kernel's own timespec for SYS_futex: two longs on 32 and 64 bit, whatever time_t is in this libc.
+              struct KernelTime { long sec, nsec; };
+
+              // Sleep until woken, or until ns have passed (0 = no limit).
+              void idleWait(uint64_t ns)
               {
           #ifdef TKS_FUTEX
                   const uint32_t w = word_.load(std::memory_order_acquire);
@@ -2794,10 +2856,13 @@ jobs:
                   std::atomic_thread_fence(std::memory_order_seq_cst);
                   if (running_.load() && read_.load(std::memory_order_relaxed) == write_.load(std::memory_order_acquire)
                       && !needsOpen())
-                      syscall(SYS_futex, reinterpret_cast<uint32_t*>(&word_), FUTEX_WAIT_PRIVATE, w, nullptr, nullptr, 0);
+                  {
+                      KernelTime limit{(long)(ns / 1000000000ull), (long)(ns % 1000000000ull)};
+                      syscall(SYS_futex, reinterpret_cast<uint32_t*>(&word_), FUTEX_WAIT_PRIVATE, w, ns ? &limit : nullptr, nullptr, 0);
+                  }
                   sleeping_.store(false, std::memory_order_relaxed);
           #else
-                  sleepNs(1000000);                                          // no futex: poll every millisecond as before
+                  sleepNs(ns && ns < 1000000 ? ns : 1000000);                // no futex: poll every millisecond as before
           #endif
               }
 
@@ -2927,35 +2992,62 @@ jobs:
                   send_(seq_, &ev);
               }
 
+              // Ring -> wait_, kept with the event due first at the end; at the same time, first come first served.
+              void collect()
+              {
+                  uint32_t r = read_.load(std::memory_order_relaxed);
+                  while (waiting_ < (int)kRing && r != write_.load(std::memory_order_acquire))
+                  {
+                      const Ev e = ring_[r % kRing];
+                      read_.store(++r, std::memory_order_release);
+                      int i = waiting_++;
+                      for (; i > 0 && wait_[i - 1].due <= e.due; --i) wait_[i] = wait_[i - 1];
+                      wait_[i] = e;
+                  }
+              }
+
               void main()
               {
+                  sched_param sp{};
+                  sp.sched_priority = 2;                                     // real time, but the lowest: never in the audio's way
+                  pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
                   while (running_.load())
                   {
                       if (needsOpen()) open();
-                      uint64_t now = monoNs();
-                      uint32_t r = read_.load(std::memory_order_relaxed);
                       uint64_t wait = 0;
-                      while (r != write_.load(std::memory_order_acquire))
+                      for (collect(); waiting_ > 0; collect())
                       {
-                          const Ev& e = ring_[r % kRing];
+                          const uint64_t now = monoNs();
+                          const Ev e = wait_[waiting_ - 1];
                           if (e.due > now + 30000ull) { wait = e.due - now; break; }                // not yet
+                          --waiting_;
                           if (e.status == kModeEvent) { if (seq_ && !setPorts(e.d1 != 0)) state_.store(kFailed); }
-                          else if (seq_) sendNow(e);
-                          read_.store(++r, std::memory_order_release);
-                          now = monoNs();
+                          else if (seq_)
+                          {
+                              sendNow(e);
+                              if ((e.status & 0xF0) == 0x90)
+                              {
+                                  const uint64_t t = monoNs();
+                                  const uint32_t late = t > e.due ? (uint32_t)std::min<uint64_t>((t - e.due) / 1000ull, 1000000) : 0;
+                                  if (late > lateMax_.load(std::memory_order_relaxed)) lateMax_.store(late, std::memory_order_relaxed);
+                              }
+                          }
                       }
-                      if (wait) sleepNs(wait < 20000000ull ? wait : 20000000ull);   // until the next event is due
-                      else idleWait();
+                      idleWait(wait);                                        // until the next event is due, or something new comes
                   }
                   // send what is left (the note offs queued when the plugin closed), then close
-                  uint32_t r = read_.load();
-                  while (seq_ && r != write_.load()) { if (ring_[r % kRing].status != kModeEvent) sendNow(ring_[r % kRing]); ++r; }
-                  read_.store(r);
+                  for (collect(); waiting_ > 0; collect())
+                  {
+                      const Ev e = wait_[--waiting_];
+                      if (seq_ && e.status != kModeEvent) sendNow(e);
+                  }
                   if (seq_) { close_(seq_); seq_ = nullptr; }
                   if (lib_) { dlclose(lib_); lib_ = nullptr; }
               }
 
-              Ev ring_[kRing];
+              Ev ring_[kRing], wait_[kRing];                                 // wait_: the sender thread's own
+              int waiting_ = 0;
+              std::atomic<uint32_t> lateMax_{0};                             // microseconds
               std::atomic<uint32_t> write_{0}, read_{0};
               std::atomic<bool> running_{false}, wanted_{false}, sleeping_{false}, first_{true};
               std::atomic<uint32_t> word_{0};                                // the futex word
@@ -3306,32 +3398,57 @@ jobs:
 
               void stop(double at)
               {
-                  if (playing_) for (int t = 0; t < kTracks; ++t) { release(t, at); bend(t, at, 0); tr_[t] = Track(); }
+                  if (playing_) { for (int t = 0; t < kTracks; ++t) { release(t, at); bend(t, at, 0); tr_[t] = Track(); } notBefore_ = at; }
                   playing_ = false;
                   cur_ = s.wanted;
               }
 
-              // One block: n samples from absolute sample t0; ppq = song position at its start.
-              void block(double t0, int n, double ppq, double ppqPerSample)
+              // How far the host's song position was from the steady one (in quarter notes), the worst since play began.
+              double clockError() const { return clockError_; }
+
+              // One block: n samples from absolute sample t0; ppq = song position at its start. slack: how many samples before t0
+              // can still be heard on time (a song that starts inside a block).
+              // 1.3.1: the host's position is followed, not copied. Small differences are evened out over about 0.15 s, so a position
+              // that comes in coarse steps or a block late neither moves a step nor jumps over one; a real jump is taken at once.
+              void block(double t0, int n, double ppq, double ppqPerSample, int slack = -1)
               {
+                  if (slack < 0) slack = n;
                   per_ = ppqPerSample;
                   late_ = 0;
+                  bool jump = false;
                   if (!playing_)
                   {
                       playing_ = true; offset_ = 0; anchor_ = 0; cur_ = s.wanted;
                       for (Track& x : tr_) x = Track();
-                      late_ = n; begin_ = t0;
+                      late_ = slack; begin_ = t0; clockError_ = 0; jump = true;
                   }
-                  else if (std::fabs(ppq - expect_) > s.rowPpq * 0.05)        // the song looped or was moved
+                  else if (std::fabs(ppq - expect_) > s.rowPpq * 0.25)        // the song looped or was moved
                   {
-                      if (s.restart) { offset_ = 0; anchor_ = 0; cur_ = s.wanted; rewind(); late_ = n; begin_ = t0; }
-                      else offset_ += std::round((expect_ - ppq) / s.rowPpq) * s.rowPpq;
+                      jump = true;
+                      if (s.restart) { offset_ = 0; anchor_ = 0; cur_ = s.wanted; rewind(); late_ = slack; begin_ = t0; }
+                      else
+                      {
+                          offset_ += std::round((expect_ - ppq) / s.rowPpq) * s.rowPpq;
+                      }
+                  }
+                  else
+                  {
+                      const double err = ppq - expect_;
+                      clockError_ = std::max(clockError_, std::fabs(err));
+                      ppq = expect_ + err * std::min(1.0, n / 6600.0);
                   }
                   expect_ = ppq + n * per_;
                   if (s.rowPpq != lastRowPpq_ && lastRowPpq_ > 0)             // Rate changed: go on from the same row
                   {
                       const double raw = (ppq + offset_) / lastRowPpq_;
                       offset_ = std::round(raw) * s.rowPpq - ppq + std::fmod(ppq, s.rowPpq);
+                      jump = true;
+                  }
+                  jump_ = jump;
+                  for (int t = 0; t < kTracks; ++t)                           // another Speed counts the rows anew
+                  {
+                      if (s.speed[t] != lastSpeed_[t]) tr_[t].k = tr_[t].skip = -1;
+                      lastSpeed_[t] = s.speed[t];
                   }
                   lastRowPpq_ = s.rowPpq;
                   pos0_ = ppq + offset_; t0_ = t0;
@@ -3420,8 +3537,8 @@ jobs:
                       // a song that starts or loops inside a block: a row that began up to one block ago still plays,
                       // at its own time (everything leaves one block after the fact, so there is room for that)
                       long long next = std::max(0LL, (long long)std::ceil((m - late_ * per_ / s.rowPpq) * s.speed[t] - 1e-6));
-                      if (x.k >= 0 && next <= x.k) next = x.k + 1;
-                      double now = from - late_;                              // one track never goes back in time
+                      if (x.k >= 0 && (next <= x.k || !jump_)) next = x.k + 1;        // without a jump no row is ever left out
+                      double now = std::max(notBefore_, from - late_);                              // one track never goes back in time
                       for (int guard = 0; guard < 400; ++guard)
                       {
                           const double row = std::max(from - late_, fireTime(t, next)), wait = x.waiting ? x.startAt[0] : kNever;
@@ -3630,6 +3747,8 @@ jobs:
               bool playing_ = false;
               int cur_ = 0;
               double offset_ = 0, anchor_ = 0, expect_ = 0, lastRowPpq_ = 0, pos0_ = 0, t0_ = 0, per_ = 4.5e-5, late_ = 0, view_ = 0;
+              double clockError_ = 0, notBefore_ = -1e300, lastSpeed_[kTracks] = {1, 1, 1, 1, 1, 1, 1, 1};
+              bool jump_ = false;
               double begin_ = -1e300, limit_ = 1e300;           // sound no early step before begin_; the pattern ends at row limit_
               unsigned seed_ = 0x2545F491u;
           };
