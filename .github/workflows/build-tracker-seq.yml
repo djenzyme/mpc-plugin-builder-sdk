@@ -466,6 +466,7 @@ jobs:
           ## Changes
           - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
             no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
+            A note ends 8 ms before the next one on its track, so that a repeated pad is not given note off and note on at once.
             The display flips just after a note instead of on it, and redraws more gently while playing.
             A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
             a pattern paste. Slowing a track down while playing no longer silences it. The keys that edit step values (Shift + arrows, number pad) only work with
@@ -2608,6 +2609,7 @@ jobs:
                       s.transpose[t] = getInt(kTranspose + t);
                       s.mute[t] = getInt(kMute + t) > 0;
                   }
+                  s.gap = fs_ * 0.008;
                   s.fill = getInt(kFillOn) > 0;
                   s.changeNow = getInt(kChange) == 1;
                   s.restart = getInt(kSeqLoop) == 1;
@@ -3379,6 +3381,7 @@ jobs:
               int channel[kTracks], transpose[kTracks];
               bool mute[kTracks];
               bool fill = false, changeNow = false, restart = false, onePort = false;
+              double gap = 353;                  // samples of silence before a new note (8 ms), see early()
               int bendRange = 2, wanted = 0;     // wanted: the Pattern knob
           };
 
@@ -3525,6 +3528,7 @@ jobs:
                   Cell step;                                    // the step that sounds
                   int out = 0;                                  // and where it goes
                   int num = 0, note[3] = {}, dest[3] = {};      // sounding
+                  double onAt = -1e300;                         // when it last sounded
                   double offAt = 1e300, hitAt = 1e300, arpAt = 1e300, modAt = 1e300;
                   int hits = 0, hit = 0, vel = 100, chord[3] = {}, chordNum = 0, arp[3] = {}, arpPos = 0;
                   double hitGap = 0, gate = 0, endAt = 1e300, arpGap = 0, modFrom = 0, modLen = 1, bendTo = 0;
@@ -3640,7 +3644,7 @@ jobs:
                   Track& x = tr_[t];
                   const Cell c = x.step;
                   const double row = rowSamples(t);
-                  if (c.note > kOff) { release(t, at); bend(t, at, 0); x.out = c.out; }   // the step before ends where it was sent
+                  if (c.note > kOff) { release(t, early(t, at)); bend(t, at, 0); x.out = c.out; }   // the step before ends where it was sent
                   const int d = dest(t, c.out ? c.out : x.out), v = c.amount;
                   switch (c.fx)
                   {
@@ -3667,7 +3671,7 @@ jobs:
                           for (int i : {v >> 4, v & 15}) if (i && n + i < 128) x.chord[x.chordNum++] = n + i;
                       const double length = c.len == kHold ? kNever : kLen[c.len % kNumLen] * row;
                       x.endAt = at + length;
-                      x.hit = 0; x.hits = 1; x.gate = length; x.hitGap = 0;
+                      x.hit = 0; x.hits = 1; x.gate = std::max(length * 0.5, length - s.gap); x.hitGap = 0;
                       if (c.retrig)
                       {
                           // Evenly inside the row (and on through longer notes); never closer than a 1/128 note.
@@ -3693,10 +3697,14 @@ jobs:
                   }
               }
 
+              // When the note before one that starts at `at` ends. Never at the same instant: a pad that gets its note off together with
+              // its next note on can lose the note. This may lie a little before the part being worked out; it is still ahead of the sound.
+              double early(int t, double at) const { return std::max(at - s.gap, std::min(at, 0.5 * (at + tr_[t].onAt))); }
+
               void hit(int t, double at)
               {
                   Track& x = tr_[t];
-                  releaseNotes(t, at);
+                  releaseNotes(t, early(t, at));
                   if (at >= x.endAt) { x.hitAt = x.arpAt = kNever; return; }
                   int v = x.vel;
                   if (x.hits > 1 && x.step.ramp)
@@ -3715,7 +3723,7 @@ jobs:
                   if (!x.num && x.hitAt == kNever) { x.arpAt = kNever; return; }
                   x.arpPos = (x.arpPos + 1) % 3;
                   const int n = std::min(127, (int)(x.step.note - 2 + s.transpose[t] + x.arp[x.arpPos]));
-                  if (n >= 0 && x.num) { const double off = x.offAt; releaseNotes(t, at); on(t, at, n, x.vel); x.offAt = off; }
+                  if (n >= 0 && x.num) { const double off = x.offAt; releaseNotes(t, early(t, at)); on(t, at, n, x.vel); x.offAt = off; }
                   x.chord[0] = std::max(0, n); x.chordNum = 1;
                   x.arpAt = at + x.arpGap;
               }
@@ -3736,6 +3744,7 @@ jobs:
               {
                   Track& x = tr_[t];
                   if (x.num >= 3) return;
+                  x.onAt = at;
                   x.note[x.num] = n; x.dest[x.num++] = dest(t, x.out);
                   add(at, dest(t, x.out), 0x90, n, v);
               }
