@@ -51,7 +51,7 @@ jobs:
           {
             "name": "Tracker Seq",
             "manufacturer": "gltchsqnz",
-            "version": "1.0.0",
+            "version": "1.0.1",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GTrk",
@@ -441,6 +441,10 @@ jobs:
           - Seq Loop Continue keeps a long pattern going over a short MPC sequence; Restart starts it again at each loop.
           - Not there yet: song mode, per-step CC lanes, more than one effect per step, MIDI clock out.
           - CPU: low; the screen is the heavy part, most of all with Follow = Scroll.
+
+          ## Changes
+          - 1.0.1: the keys on PATTERN, STEP, STEP FX and EDIT light up for a moment when they are tapped.
+          - 1.0.0: first version.
           TKSEOF
           cat > ".gitignore" <<'TKSEOF'
           build/
@@ -1275,7 +1279,8 @@ jobs:
                    ("Note Off", "NOTE OFF"), ("Note Down", "NOTE -"), ("Note Up", "NOTE +"), ("Oct Down", "OCT -"),
                    ("Oct Up", "OCT +"), ("Row Up", "ROWS UP"), ("Row Down", "ROWS DOWN")))],
           }
-          LIT_KEYS = ("Record", "Fill")
+          LIT_KEYS = ("Record", "Fill")                            # these stay lit while they are on
+          NUM_TAP_KEYS = 15                                        # the plugin's tap keys (kNumKeys); Key Lit = 1 + the key just tapped (1.0.1)
 
 
           def is_step(page):
@@ -1339,7 +1344,18 @@ jobs:
 
 
           def key_entries(page):
-              return [button("key " + n, n, key_file(t, box[2], n in LIT_KEYS), key_file(t, box[2]), box) for n, t, box in KEYS.get(page.name, ())]
+              """RECORD / FILL are plain two-state buttons. A tap key is its picture, the lit picture while the plugin says so, and a
+              clear button on top that takes the taps."""
+              e = []
+              for n, t, box in KEYS.get(page.name, ()):
+                  if n in LIT_KEYS:
+                      e.append(button("key " + n, n, key_file(t, box[2], True), key_file(t, box[2]), box))
+                      continue
+                  first = param_index("Page Prev")                 # the keys follow each other in the plugin
+                  e.append(picture("key " + n, key_file(t, box[2]), box))
+                  e.append(picture("lit " + n, key_file(t, box[2], True), box, gate("Key Lit", param_index(n) - first + 1, NUM_TAP_KEYS + 1)))
+                  e.append(button("tap " + n, n, "trk_hit.png", "trk_hit.png", box))
+              return e
 
 
           def pattern_entries():
@@ -1541,7 +1557,7 @@ jobs:
               done = set()
               for keys in KEYS.values():
                   for n, text, (_x, _y, w, h) in keys:
-                      for on in ((False, True) if n in LIT_KEYS else (False,)):
+                      for on in (False, True):
                           if (text, w, on) in done:
                               continue
                           done.add((text, w, on))
@@ -1726,7 +1742,8 @@ jobs:
               kCursor = kKeys + kNumKeys, kStepRow, kStepPlay, kCurTrack, kPlay, kRowNo = kPlay + kTracks,
               kPort = kRowNo + kView, kDevice, kRange, kNowPlaying,
               kCells, kSteps = kCells + kView * kTracks * 3, kTaps = kSteps + kView * kCols, kRowTaps = kTaps + kView * kTracks,
-              kNumParams = kRowTaps + kView
+              kKeyLit = kRowTaps + kView,                              // 1.0.1
+              kNumParams
           };
           enum { kKeyPagePrev = 0, kKeyPageNext, kKeyCopy, kKeyPaste, kKeyClear, kKeyUndo, kKeyNoteUp, kKeyNoteDown, kKeyOctUp,
                  kKeyOctDown, kKeyRowUp, kKeyRowDown, kKeyDouble, kKeyTrack, kKeyOff };
@@ -1820,6 +1837,7 @@ jobs:
                   }
                   each(kView * kTracks, "tap%d", "Tap %d", [](auto i, auto n, int) { return hidden(boolParam(i, n, false)); });
                   each(kView, "rtap%d", "Row Tap %d", [](auto i, auto n, int) { return hidden(boolParam(i, n, false)); });
+                  addParam(hidden(intParam("key_lit", "Key Lit", 0, kNumKeys, 0)));              // 1 + the key that lights up for a moment
 
                   preset("Init", 0, {});
                   preset("House Grid", 1, {});
@@ -1837,7 +1855,7 @@ jobs:
               {
                   PluginInfo i;
                   i.name = "Tracker Seq"; i.vendor = "gltchsqnz"; i.uniqueId = MPC_FOURCC('G', 'T', 'r', 'k');
-                  i.version = 1000; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
+                  i.version = 1010; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
                   return i;
               }
 
@@ -1861,7 +1879,7 @@ jobs:
                   estNs_ = 0;
                   if (!loaded && !chunk) return;                    // a plain resume keeps everything
                   undoNum_ = 0; undoCell_ = -1;
-                  row_ = track_ = top_ = 0; browse_ = false;
+                  row_ = track_ = top_ = 0; browse_ = false; lit_ = 0;
                   quiet_ = (int)(fs_ * 0.3);
                   for (float& f : shown_) f = -1;                   // report everything again
                   for (int i = 0; i < kUserEnd; ++i) kept_[i] = getNormalised(i);
@@ -1946,6 +1964,7 @@ jobs:
 
                   clock_ += n;
                   knobGuard_ = std::max(0, knobGuard_ - n);
+                  if (lit_ && (litFor_ -= n) <= 0) lit_ = 0;
                   if (quiet_ > 0) { quiet_ -= n; return; }
                   tick_ += n;
                   while (tick_ >= 256) { tick_ -= 256; refresh(); }
@@ -1954,7 +1973,7 @@ jobs:
               bool formatValue(int i, float v, std::string& out) override
               {
                   const int k = (int)std::lround(v);
-                  if (i >= kTaps) return false;
+                  if (i >= kTaps) return false;                        // taps and Key Lit: never read as text
                   if (i >= kSteps) { out = codeText((i - kSteps) % kCols, k); return true; }
                   if (i >= kCells) { const int c = (i - kCells) % 3; out = codeText(c == 2 ? 8 : c, k); return true; }
                   if (i >= kRowNo && i < kRowNo + kView) { out = k ? two(k - 1) : " "; return true; }
@@ -2201,6 +2220,8 @@ jobs:
 
               void action(int key)
               {
+                  lit_ = key + 1;
+                  litFor_ = (int)(fs_ * 0.15);
                   Pattern& p = pat_[editPat()];
                   const int s = getInt(kScope), len = patLen();
                   switch (key)
@@ -2374,6 +2395,7 @@ jobs:
               }
               void refresh()                                           // every 256 samples
               {
+                  report(kKeyLit, (float)lit_);
                   const int len = patLen(), ep = editPat();
                   const bool here = player_.playing() && player_.current() == ep;
                   if (following())
@@ -2460,6 +2482,7 @@ jobs:
               uint16_t audition_[128];
               uint8_t keyNote_[256];
               float shown_[kNumParams], kept_[kUserEnd] = {}, keySeen_[kNumKeys] = {}, knobSeen_[kNumKnobs] = {}, tapSeen_[kView * (kTracks + 1)] = {};
+              int lit_ = 0, litFor_ = 0;                               // the key lit now, and for how many samples more
               int guard_ = 0, knobGuard_ = 0, quiet_ = 0, tick_ = 0, slow_ = 0;
           };
 
