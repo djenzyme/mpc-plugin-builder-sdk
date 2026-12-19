@@ -51,7 +51,7 @@ jobs:
           {
             "name": "Tracker Seq",
             "manufacturer": "gltchsqnz",
-            "version": "1.2.0",
+            "version": "1.3.0",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GTrk",
@@ -398,9 +398,11 @@ jobs:
 
           ## Setting up
           1. Load Tracker Seq on a track of its own.
-          2. On each track it should play, set the MIDI input to **Tracker Seq: Track 1** (.. Track 8) and the monitor to **In**.
-             There is a port per track, so no MIDI channel is needed. (If the MPC shows only one port, set MIDI Out on SETTINGS
-             to 1 Port and use "All Tracks"; then each track has its own channel, see TRK.)
+          2. On each track it should play, set the MIDI input to **Tracker Seq: All Tracks**, the channel to the track's number (Track 1 =
+             channel 1 .. Track 8 = channel 8) and the monitor to **In**. Steps can also play channels 9 - 16, see Output.
+             If you would rather not set channels, MIDI Out = **8 Ports** (SETTINGS) gives each track a port of its own ("Track 1" .. "Track 8",
+             "Out 9" .. "Out 16"). That costs more CPU: about 6% of a gen1 MPC. Only the ports of the chosen mode exist, so pick the
+             inputs again after changing it. Projects saved with an earlier version keep the mode they had.
           3. Do not let the Tracker Seq track itself listen to these ports.
           4. Press Play on the MPC. Run = Always plays without it.
 
@@ -416,10 +418,11 @@ jobs:
             Bend Range, Keyboard, Exclusive, Theme.
 
           ## Output: more than eight instruments
-          Output (STEP FX) sends a step somewhere else: to another track's instrument (Track 1 - 8) or to one of eight extra ports,
-          **Tracker Seq: Out 9** .. **Out 16**, set up on an MPC track like the others. The note then shows on that track's colour; Out 9 - 16
+          Output (STEP FX) sends a step somewhere else: to another track's instrument (Track 1 - 8) or to one of eight more:
+          **Ch 9** .. **Ch 16**, MIDI channels (in 8 Ports mode: the ports Out 9 .. Out 16). The note then shows on that track's colour; 9 - 16
           show an outline. The step still belongs to its own track: it ends that track's previous note, uses its transpose, and is
-          silenced by its mute, not by the other track's. In 1 Port mode Out 9 - 16 use MIDI channels 9 - 16.
+          silenced by its mute, not by the other track's. Leave the channels of
+          tracks 1 - 8 (TRK) at 1 - 8, or they share an instrument with Ch 9 - 16.
 
           ## Playing notes in
           Pads and MIDI keyboards sound on the cursor's track. With RECORD on they are written: at the cursor while stopped (it then
@@ -459,6 +462,7 @@ jobs:
           - CPU: low; the screen is the heavy part, most of all with Follow = Scroll.
 
           ## Changes
+          - 1.3.0: one MIDI port by default (less CPU), and only the ports in use are opened. Output reads Ch 9 - 16 with one port. Titles centred.
           - 1.2.0: Output per step: play another track's instrument, or one of eight extra ports (Out 9 - 16), shown in colour.
           - 1.1.0: Delay is now Timing, early as well as late (existing steps keep their delay). Step values can be edited from the
             USB keyboard. Rec Timing Exact records to the nearest row, early or late.
@@ -1273,6 +1277,7 @@ jobs:
           SCOL = (("NOTE", 56), ("VEL", 142), ("LEN", 212), ("TIMING", 284), ("COND", 374), ("PROB", 458), ("RETRIG", 536),
                   ("FX", 632), ("OUT", 720))
           SIDE_X = W - MARGIN - 128                                # the column above the logo on PATTERN
+          LOGO_TOP = H - MARGIN - 128
           LCD = (SIDE_X, MARGIN, 128, 96)
           KNOB_X, KNOB_Y, KNOB_P = (818, 1036), 18, 108            # STEP pages: two columns of four narrow knobs
           ROWS_Y = (18, 129, 240, 351)
@@ -1454,7 +1459,7 @@ jobs:
           def narrow_def(name):
               if name == "Timing":
                   return "narrow bi"
-              return "narrow menu" if PARAMS.lookup(name, "make_silver").is_discrete and name not in ("Amount", "Vel", "Prob") else "narrow knob"
+              return "narrow menu" if PARAMS.lookup(name, "make_silver").is_discrete and name not in ("Amount", "Vel", "Prob", "Output") else "narrow knob"
 
 
           def narrow_component(style, overlay, frames, strip="knob_uni.png"):
@@ -1511,7 +1516,7 @@ jobs:
               have = {get_key(r, "key") for r in repl}
               for name in ["Theme"] + [n for cols in STEP_KNOBS.values() for c in cols for n in c]:
                   p = PARAMS.lookup(name, "make_silver")
-                  if p.handle not in have and p.is_discrete and name not in ("Amount", "Timing"):
+                  if p.handle not in have and p.is_discrete and name not in ("Amount", "Timing", "Output"):
                       repl.append(gen_ui.obj(("key", p.handle), ("value", list(p.choices))))
                       have.add(p.handle)
               tabs = get_key(pd, "tabs")
@@ -1684,12 +1689,13 @@ jobs:
                   left_text(rows, txt("cap", "USB KEYS"), INFO[0] + 204, INFO[1] + 24, PANEL_TEXT)
               if is_grid(page):                                    # the title in two lines beside or above the logo
                   draw_logo_only(rows, w, h)
+                  # centred: between FILL and the logo on PATTERN, between the keys and the logo on the STEP pages
+                  cx, cy = (SIDE_X + 64, (388 + LOGO_TOP) / 2.0) if page.name == "PATTERN" else ((962 + SIDE_X) / 2.0, LOGO_TOP + 64)
+                  (_wa, _ha, up), (_wb, hb, down) = text_size("title_a"), text_size("title_b")
+                  base_y = cy + (up - 29 - (hb - down)) / 2.0      # from the top of the T to the tail of the q, around cy
                   for key, dy in (("title_a", 0), ("title_b", 29)):
                       tw, _th, base = text_size(key)
-                      if page.name == "PATTERN":
-                          blend_text(rows, key, SIDE_X + 64 - tw // 2, 432 + dy - base, TEXT_BLACK)
-                      else:
-                          blend_text(rows, key, SIDE_X - 24 - tw, 560 + dy - base, TEXT_BLACK)
+                      blend_text(rows, key, int(round(cx - tw / 2.0)), int(round(base_y)) + dy - base, TEXT_BLACK)
               else:
                   draw_logo_and_title(rows, w, h)
               draw_captions(rows, page)
@@ -1858,7 +1864,7 @@ jobs:
                   addParam(hidden(choiceParam("bend", "Bend Range", {"2", "12", "24", "48"}, 0)));
                   addParam(hidden(boolParam("keyboard", "Keyboard", false)));
                   addParam(hidden(boolParam("exclusive", "Exclusive", false)));
-                  addParam(hidden(choiceParam("output", "MIDI Out", {"8 Ports", "1 Port"}, 0)));
+                  addParam(hidden(choiceParam("output", "MIDI Out", {"8 Ports", "1 Port"}, 1)));
                   addParam(hidden(choiceParam("scope", "Scope", {"Step", "Track", "Pattern"}, 0)));
                   addParam(hidden(choiceParam("theme", "Theme", {"Light", "Dark"}, 1)));
 
@@ -1922,7 +1928,7 @@ jobs:
               {
                   PluginInfo i;
                   i.name = "Tracker Seq"; i.vendor = "gltchsqnz"; i.uniqueId = MPC_FOURCC('G', 'T', 'r', 'k');
-                  i.version = 1200; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
+                  i.version = 1300; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
                   return i;
               }
 
@@ -1986,7 +1992,6 @@ jobs:
               void process(ProcessContext& ctx) override
               {
                   const int n = ctx.numFrames;
-                  midi_.enable(true);
                   keys_.want(getInt(kKeyboard) > 0, getInt(kExclusive) > 0);
                   const double perSample = 1.0e9 / ctx.sampleRate;
                   // when this block starts to play, smoothed against the wobble of the callback
@@ -1999,6 +2004,7 @@ jobs:
                   if (guard_ > 0) applyGuard(n);
                   if (!blocked_.load(std::memory_order_acquire)) input();
                   player_.numOut = 0;
+                  ports(blockNs);
                   settings();
 
                   const Transport& tp = ctx.transport;
@@ -2041,7 +2047,7 @@ jobs:
               bool formatValue(int i, float v, std::string& out) override
               {
                   const int k = (int)std::lround(v);
-                  if (i == kOutKnob) { out = k == 0 ? "Own" : (k < 9 ? "Track " : "Out ") + std::to_string(k); return true; }
+                  if (i == kOutKnob) { out = k == 0 ? "Own" : (k < 9 ? "Track " : getInt(kOutput) == 1 ? "Ch " : "Out ") + std::to_string(k); return true; }
                   if (i >= kStepOut && i < kCellOut) { out = k ? std::to_string(k) : "."; return true; }
                   if (i >= kTaps) return false;                        // taps, Key Lit, Key Column: never read as text
                   if (i >= kSteps) { out = codeText((i - kSteps) % kCols, k); return true; }
@@ -2510,6 +2516,25 @@ jobs:
                   kept_[i] = getNormalised(i);
               }
 
+              void ports(double blockNs)                               // MIDI Out: which ports exist
+              {
+                  const int one = getInt(kOutput);
+                  if (portMode_ < 0) portMode_ = one;
+                  midi_.enable(true, portMode_ == 1);
+                  if (one == portMode_) return;
+                  player_.releaseAll(clock_);                          // through the ports that are about to go
+                  for (int n = 0; n < 128; ++n) playOff(n, clock_);
+                  for (int i = 0; i < player_.numOut; ++i)
+                  {
+                      const Out& o = player_.out[i];
+                      midi_.push((uint64_t)blockNs, o.port, o.status, o.d1, o.d2);
+                  }
+                  player_.numOut = 0;
+                  if (!midi_.setMode((uint64_t)blockNs, one == 1)) return;     // full: again in the next block
+                  portMode_ = one;
+                  shown_[kOutKnob] = -1;                               // Ch 9 - 16 or Out 9 - 16
+              }
+
               void settings()
               {
                   PlayerSettings& s = player_.s;
@@ -2527,7 +2552,7 @@ jobs:
                   s.fill = getInt(kFillOn) > 0;
                   s.changeNow = getInt(kChange) == 1;
                   s.restart = getInt(kSeqLoop) == 1;
-                  s.onePort = getInt(kOutput) == 1;
+                  s.onePort = portMode_ == 1;
                   s.bendRange = kBends[getInt(kBendRange)];
                   s.wanted = getInt(kPattern) - 1;
               }
@@ -2646,6 +2671,7 @@ jobs:
               uint8_t keyNote_[256];
               float shown_[kNumParams], kept_[kUserEnd] = {}, keySeen_[kNumKeys] = {}, knobSeen_[kNumKnobs] = {}, tapSeen_[kView * (kTracks + 1)] = {};
               int lit_ = 0, litFor_ = 0;                               // the key lit now, and for how many samples more
+              int portMode_ = -1;                                      // 1 = one port; -1 = nothing opened yet
               int guard_ = 0, knobGuard_ = 0, quiet_ = 0, tick_ = 0, slow_ = 0;
           };
 
@@ -2653,7 +2679,8 @@ jobs:
           TKSEOF
           cat > "src/AlsaMidiOut.h" <<'TKSEOF'
           // AlsaMidiOut - MIDI output for an MPC plugin through its own ALSA sequencer port (gltchsqnz, MIT licence; from Arp Seq 1.1.5 and Tracker Seq Test)
-          // Output ports: "Track 1" .. "Track 8" (port 0-7), "All Tracks" (8), and since 1.2.0 "Out 9" .. "Out 16" (9-16).
+          // Output ports: "Track 1" .. "Track 8" (port 0-7), "All Tracks" (8), "Out 9" .. "Out 16" (9-16).
+          // Since 1.3.0 only the ports in use exist: "All Tracks" alone (1 Port), or the sixteen others (8 Ports). Each keeps its number.
           //
           // The MPC host throws away a plugin's VST MIDI output, but the MPC runs on Linux and lists ALSA sequencer
           // clients as MIDI inputs. So the plugin opens its own sequencer client ("Tracker Seq"), creates its output ports
@@ -2698,6 +2725,7 @@ jobs:
           public:
               enum State { kOff = 0, kOpening, kReady, kNoAlsa, kFailed };
 
+              AlsaMidiOut() { for (int& p : port_) p = -1; }
               ~AlsaMidiOut() { stop(); }
 
               // UI thread (prepare): start the sender thread once. Nothing is opened until enable(true).
@@ -2714,12 +2742,17 @@ jobs:
                   if (thread_.joinable()) thread_.join();
               }
 
-              void enable(bool on)
+              // onePort: which ports to open first; later changes go through setMode()
+              void enable(bool on, bool onePort)
               {
+                  if (!wanted_.load(std::memory_order_relaxed)) first_.store(onePort, std::memory_order_relaxed);
                   wanted_.store(on, std::memory_order_relaxed);
                   wake(false);
               }
               State state() const { return (State)state_.load(std::memory_order_relaxed); }
+
+              // Audio thread: change the ports, in turn with what is queued: everything pushed before still leaves by the old ones.
+              bool setMode(uint64_t nowNs, bool onePort) { return push(nowNs, 0, kModeEvent, onePort ? 1 : 0, 0); }
 
               // Audio thread: queue a 3-byte channel message to be sent at dueNs. Returns false if the ring is full.
               bool push(uint64_t dueNs, uint8_t port, uint8_t status, uint8_t d1, uint8_t d2)
@@ -2736,7 +2769,8 @@ jobs:
           private:
               struct Ev { uint64_t due; uint8_t port, status, d1, d2; };
               static constexpr uint32_t kRing = 4096;
-              static constexpr int kPorts = 17;
+              static constexpr int kPorts = 17, kAll = 8;
+              static constexpr uint8_t kModeEvent = 0xFF;
 
               // Wake the sender thread if it sleeps with nothing queued (always when forced).
               void wake(bool force)
@@ -2789,6 +2823,44 @@ jobs:
               using PortFn = int (*)(void*, const char*, unsigned, unsigned);
               using SendFn = int (*)(void*, SeqEvent*);
               using CloseFn = int (*)(void*);
+              using DeleteFn = int (*)(void*, int);
+              using InfoNewFn = int (*)(void**);
+              using InfoFreeFn = void (*)(void*);
+              using InfoNameFn = void (*)(void*, const char*);
+              using InfoUintFn = void (*)(void*, unsigned);
+              using InfoIntFn = void (*)(void*, int);
+              using CreateInfoFn = int (*)(void*, void*);
+
+              // One port with a number of its own, so that a port is the same one whichever others exist.
+              int createPort(int i)
+              {
+                  char label[24];
+                  if (i < kAll) std::snprintf(label, sizeof(label), "Track %d", i + 1);
+                  else if (i == kAll) std::snprintf(label, sizeof(label), "All Tracks");
+                  else std::snprintf(label, sizeof(label), "Out %d", i);
+                  const unsigned caps = 0x01 | 0x20;                         // CAP_READ | CAP_SUBS_READ
+                  const unsigned type = 0x02 | 0x100000;                     // TYPE_MIDI_GENERIC | TYPE_APPLICATION
+                  void* info = nullptr;
+                  if (infoNew_ && infoFree_ && infoName_ && infoCaps_ && infoType_ && infoPort_ && infoFixed_ && createInfo_
+                      && infoNew_(&info) >= 0 && info)
+                  {
+                      infoName_(info, label); infoCaps_(info, caps); infoType_(info, type); infoPort_(info, i); infoFixed_(info, 1);
+                      const int r = createInfo_(seq_, info);
+                      infoFree_(info);
+                      if (r >= 0) return i;
+                  }
+                  return create_(seq_, label, caps, type);                   // the next free number
+              }
+
+              // Create the ports this mode uses, then take away the others.
+              bool setPorts(bool onePort)
+              {
+                  for (int i = 0; i < kPorts; ++i)
+                      if ((i == kAll) == onePort && port_[i] < 0 && (port_[i] = createPort(i)) < 0) return false;
+                  for (int i = 0; i < kPorts; ++i)
+                      if ((i == kAll) != onePort && port_[i] >= 0 && delete_) { delete_(seq_, port_[i]); port_[i] = -1; }
+                  return true;
+              }
 
               bool open()
               {
@@ -2797,10 +2869,19 @@ jobs:
                   if (!lib_) { state_.store(kNoAlsa); return false; }
                   auto open = (OpenFn)dlsym(lib_, "snd_seq_open");
                   auto name = (NameFn)dlsym(lib_, "snd_seq_set_client_name");
-                  auto port = (PortFn)dlsym(lib_, "snd_seq_create_simple_port");
+                  create_ = (PortFn)dlsym(lib_, "snd_seq_create_simple_port");
+                  delete_ = (DeleteFn)dlsym(lib_, "snd_seq_delete_simple_port");
+                  infoNew_ = (InfoNewFn)dlsym(lib_, "snd_seq_port_info_malloc");
+                  infoFree_ = (InfoFreeFn)dlsym(lib_, "snd_seq_port_info_free");
+                  infoName_ = (InfoNameFn)dlsym(lib_, "snd_seq_port_info_set_name");
+                  infoCaps_ = (InfoUintFn)dlsym(lib_, "snd_seq_port_info_set_capability");
+                  infoType_ = (InfoUintFn)dlsym(lib_, "snd_seq_port_info_set_type");
+                  infoPort_ = (InfoIntFn)dlsym(lib_, "snd_seq_port_info_set_port");
+                  infoFixed_ = (InfoIntFn)dlsym(lib_, "snd_seq_port_info_set_port_specified");
+                  createInfo_ = (CreateInfoFn)dlsym(lib_, "snd_seq_create_port");
                   send_ = (SendFn)dlsym(lib_, "snd_seq_event_output_direct");
                   close_ = (CloseFn)dlsym(lib_, "snd_seq_close");
-                  if (!open || !name || !port || !send_ || !close_) { state_.store(kNoAlsa); return false; }
+                  if (!open || !name || !create_ || !send_ || !close_) { state_.store(kNoAlsa); return false; }
                   if (open(&seq_, "default", 1 /* SND_SEQ_OPEN_OUTPUT */, 0) < 0 || !seq_) { seq_ = nullptr; state_.store(kFailed); return false; }
                   static std::atomic<int> instances{0};
                   const int k = ++instances;
@@ -2808,16 +2889,7 @@ jobs:
                   if (k == 1) std::snprintf(client, sizeof(client), "Tracker Seq");
                   else std::snprintf(client, sizeof(client), "Tracker Seq %d", k);
                   name(seq_, client);
-                  for (int i = 0; i < kPorts; ++i)
-                  {
-                      char label[16];
-                      if (i < 8) std::snprintf(label, sizeof(label), "Track %d", i + 1);
-                      else if (i == 8) std::snprintf(label, sizeof(label), "All Tracks");
-                      else std::snprintf(label, sizeof(label), "Out %d", i);
-                      port_[i] = port(seq_, label, 0x01 | 0x20 /* CAP_READ | CAP_SUBS_READ */,
-                                      0x02 | 0x100000 /* TYPE_MIDI_GENERIC | TYPE_APPLICATION */);
-                      if (port_[i] < 0) { close_(seq_); seq_ = nullptr; state_.store(kFailed); return false; }
-                  }
+                  if (!setPorts(first_.load(std::memory_order_relaxed))) { close_(seq_); seq_ = nullptr; state_.store(kFailed); return false; }
                   state_.store(kReady);
                   return true;
               }
@@ -2834,7 +2906,9 @@ jobs:
                   else if (hi == 0xE0) ev.type = kBend;
                   else return;
                   ev.queue = kQueueDirect;
-                  ev.srcPort = (uint8_t)port_[e.port < kPorts ? e.port : 0];
+                  const int from = port_[e.port < kPorts ? e.port : 0];
+                  if (from < 0) return;
+                  ev.srcPort = (uint8_t)from;
                   ev.dstClient = kSubscribers;
                   ev.dstPort = kUnknown;
                   if (ev.type == kController || ev.type == kProgram || ev.type == kBend)
@@ -2865,7 +2939,8 @@ jobs:
                       {
                           const Ev& e = ring_[r % kRing];
                           if (e.due > now + 30000ull) { wait = e.due - now; break; }                // not yet
-                          if (seq_) sendNow(e);
+                          if (e.status == kModeEvent) { if (seq_ && !setPorts(e.d1 != 0)) state_.store(kFailed); }
+                          else if (seq_) sendNow(e);
                           read_.store(++r, std::memory_order_release);
                           now = monoNs();
                       }
@@ -2874,7 +2949,7 @@ jobs:
                   }
                   // send what is left (the note offs queued when the plugin closed), then close
                   uint32_t r = read_.load();
-                  while (seq_ && r != write_.load()) { sendNow(ring_[r % kRing]); ++r; }
+                  while (seq_ && r != write_.load()) { if (ring_[r % kRing].status != kModeEvent) sendNow(ring_[r % kRing]); ++r; }
                   read_.store(r);
                   if (seq_) { close_(seq_); seq_ = nullptr; }
                   if (lib_) { dlclose(lib_); lib_ = nullptr; }
@@ -2882,14 +2957,22 @@ jobs:
 
               Ev ring_[kRing];
               std::atomic<uint32_t> write_{0}, read_{0};
-              std::atomic<bool> running_{false}, wanted_{false}, sleeping_{false};
+              std::atomic<bool> running_{false}, wanted_{false}, sleeping_{false}, first_{true};
               std::atomic<uint32_t> word_{0};                                // the futex word
               static_assert(sizeof(std::atomic<uint32_t>) == 4, "futex word");
               std::atomic<int> state_{kOff};
               std::thread thread_;
               void* lib_ = nullptr;
               void* seq_ = nullptr;
-              int port_[kPorts] = {};
+              int port_[kPorts];
+              PortFn create_ = nullptr;
+              DeleteFn delete_ = nullptr;
+              InfoNewFn infoNew_ = nullptr;
+              InfoFreeFn infoFree_ = nullptr;
+              InfoNameFn infoName_ = nullptr;
+              InfoUintFn infoCaps_ = nullptr, infoType_ = nullptr;
+              InfoIntFn infoPort_ = nullptr, infoFixed_ = nullptr;
+              CreateInfoFn createInfo_ = nullptr;
               SendFn send_ = nullptr;
               CloseFn close_ = nullptr;
           };
@@ -3286,6 +3369,9 @@ jobs:
               }
               void skipRow(int t, long long k) { if (k > tr_[t].k) tr_[t].skip = k; }   // just recorded: it has been heard already
               void silence(int t, double at) { release(t, at); tr_[t].waiting = 0; }
+
+              // Everything that sounds stops where it was sent; the pattern goes on (the ports are about to change).
+              void releaseAll(double at) { for (int t = 0; t < kTracks; ++t) { release(t, at); bend(t, at, 0); tr_[t].modAt = kNever; } }
 
           private:
               static constexpr double kNever = 1e300;
