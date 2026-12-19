@@ -51,7 +51,7 @@ jobs:
           {
             "name": "Tracker Seq",
             "manufacturer": "gltchsqnz",
-            "version": "1.0.1",
+            "version": "1.1.0",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GTrk",
@@ -60,7 +60,7 @@ jobs:
             "category": "Synth",
             "file32": "VST/tracker-seq-arm32.so",
             "file64": "VST/tracker-seq-arm64.so",
-            "description": "An 8-track MIDI sequencer with a tracker screen: 16 patterns of up to 64 rows, trig conditions and probability per step, retrigs, micro delays, chords, arps and slides, a length and speed per track, and note entry from pads or a USB keyboard. Each track has its own MIDI port to pick as the input of an MPC track. Makes no sound itself.",
+            "description": "An 8-track MIDI sequencer with a tracker screen: 16 patterns of up to 64 rows, trig conditions and probability per step, retrigs, micro timing, chords, arps and slides, a length and speed per track, and note entry from pads or a USB keyboard. Each track has its own MIDI port to pick as the input of an MPC track. Makes no sound itself.",
             "author": "gltchsqnz",
             "url": "",
             "license": "MIT"
@@ -406,7 +406,7 @@ jobs:
 
           ## Pages
           - **PATTERN**: 16 rows of all 8 tracks. Each step shows its note, velocity and one extra (condition, else probability,
-            retrig, effect or delay). Tap a step to put the cursor there. Tap a track's name to mute it. PAGE -/+, RECORD, FILL.
+            retrig, effect or timing). Tap a step to put the cursor there. Tap a track's name to mute it. PAGE -/+, RECORD, FILL.
           - **STEP** / **STEP FX** (press F2 again): one track with every column, and knobs for the step under the cursor. Tap the
             coloured T1 for the next track. Turning Note on an empty step starts from the last note used.
           - **EDIT**: Pattern (1-16), its length (1-64 rows), Rate, Swing; what new notes get; and keys that work on the Scope
@@ -417,7 +417,11 @@ jobs:
 
           ## Playing notes in
           Pads and MIDI keyboards sound on the cursor's track. With RECORD on they are written: at the cursor while stopped (it then
-          moves on by Advance), at the playing row while the pattern plays (Rec Timing Exact also keeps the micro timing, as Delay).
+          moves on by Advance), at the playing row while the pattern plays (Rec Timing Exact also keeps the micro timing, early or late).
+
+          ## Timing
+          Timing moves a step by 1/24ths of a row: + is late, - is early (up to 23 either way). An early step on the very first row
+          plays on time when the pattern starts, as there is nothing before it, and early each time round after that.
 
           ## Conditions
           `FILL` / `!FIL` while FILL is on / off. `PRE` / `!PRE` if this track's last condition was met / not. `NEI` / `!NEI` the same
@@ -435,6 +439,12 @@ jobs:
           Q 2 W 3 E .. play notes from Octave. A = note off, Space = Record, arrows / Tab / Page Up / Down / Home / End move, Delete
           clears (with Record), - = change Octave, [ ] change Pattern, F1-F8 mute, Ctrl+C / V / Z copy, paste, undo. Keys are never stored.
 
+          Step values (the column being edited is lit on the STEP page; works with Record on or off):
+          - Shift + Left / Right: choose the column. Shift + Up / Down: change the value. Shift + Page Up / Down: bigger steps.
+          - Shift + Delete: reset that value. Shift + Tab: the track to the left.
+          - Number pad: type the value. Note = MIDI number (60 = C-4), Len = rows (0 = Hold), Cond 2 then 4 = 2:4, Arp / Chord 3 then
+            7 = 37. + and - change it by one, * swaps Timing between early and late, . resets, Enter goes on by Advance.
+
           ## Good to know
           - Loading a preset replaces all 16 patterns. Your work is saved with the MPC project.
           - Each track plays one step at a time: a new note ends the one before it.
@@ -443,6 +453,8 @@ jobs:
           - CPU: low; the screen is the heavy part, most of all with Follow = Scroll.
 
           ## Changes
+          - 1.1.0: Delay is now Timing, early as well as late (existing steps keep their delay). Step values can be edited from the
+            USB keyboard. Rec Timing Exact records to the nearest row, early or late.
           - 1.0.1: the keys on PATTERN, STEP, STEP FX and EDIT light up for a moment when they are tapped.
           - 1.0.0: first version.
           TKSEOF
@@ -1251,7 +1263,7 @@ jobs:
           TX, TW = MARGIN + 48, 128                                # first track, track pitch
           PCOL = ((3, 38), (42, 41), (84, 38))                     # note, velocity, extra inside a track
           STEP = (MARGIN, MARGIN, 776, 576)                        # STEP pages: one track
-          SCOL = (("NOTE", 56), ("VEL", 142), ("LEN", 212), ("DELAY", 284), ("COND", 374), ("PROB", 458), ("RETRIG", 542),
+          SCOL = (("NOTE", 56), ("VEL", 142), ("LEN", 212), ("TIMING", 284), ("COND", 374), ("PROB", 458), ("RETRIG", 542),
                   ("FX", 650))
           SIDE_X = W - MARGIN - 128                                # the column above the logo on PATTERN
           LCD = (SIDE_X, MARGIN, 128, 96)
@@ -1266,7 +1278,7 @@ jobs:
           DEF_OVERRIDE = {"Keyboard": "radio2", "Exclusive": "radio2"}
           FN_KEYS = {"PATTERN": (0, 0), "STEP": (1, 0), "STEP FX": (1, 1), "EDIT": (2, 0), "TRK 1-4": (3, 0), "TRK 5-8": (3, 1),
                      "SETTINGS": (4, 0)}
-          STEP_KNOBS = {"STEP": (("Note", "Vel", "Length", "Delay"), ("Condition", "Prob", "Retrig", "Ramp")),
+          STEP_KNOBS = {"STEP": (("Note", "Vel", "Length", "Timing"), ("Condition", "Prob", "Retrig", "Ramp")),
                         "STEP FX": (("Effect", "Amount"), ("New Length", "Advance"))}
           # keys: parameter, text, box; RECORD and FILL light up, the others are taps
           KEYS = {
@@ -1281,6 +1293,18 @@ jobs:
           }
           LIT_KEYS = ("Record", "Fill")                            # these stay lit while they are on
           NUM_TAP_KEYS = 15                                        # the plugin's tap keys (kNumKeys); Key Lit = 1 + the key just tapped (1.0.1)
+
+
+          # the column the USB keyboard edits (Key Column 1 - 10): the name on its tag, and the place among SCOL
+          KEY_COLUMNS = (("NOTE", 0), ("VEL", 1), ("LEN", 2), ("TIMING", 3), ("COND", 4), ("PROB", 5), ("RETRIG", 6), ("RAMP", 6),
+                         ("FX", 7), ("AMOUNT", 7))
+
+
+          def column_box(i):
+              """x and width of the text column behind Key Column i."""
+              c = KEY_COLUMNS[i][1]
+              x = SCOL[c][1]
+              return MARGIN + x - 8, (SCOL[c + 1][1] if c < 7 else STEP[2] - 4) - x
 
 
           def is_step(page):
@@ -1390,6 +1414,10 @@ jobs:
           def step_entries(page):
               e = [picture("step play %d" % r, "trk_play_wide.png", (MARGIN + 4, line_y(r), STEP[2] - 8, RH - 1),
                            gate("Step Play", r + 1, ROWS + 1)) for r in range(ROWS)]
+              for i in range(len(KEY_COLUMNS)):                    # the keyboard's column: a light band and a lit tag over its name
+                  x, w = column_box(i)
+                  e.append(picture("column %d" % i, "trk_tint.png", (x, line_y(0), w, ROWS * RH), gate("Key Column", i + 1, 11)))
+                  e.append(picture("tag %d" % i, "trk_tag_%d.png" % i, (x, MARGIN + 9, w, 28), gate("Key Column", i + 1, 11)))
               for r in range(ROWS):
                   e.append(value("row %d" % r, "Row No %d" % (r + 1), (MARGIN + 12, line_y(r), 32, RH - 1), 19.0, style="Regular"))
                   for c, (_n, dx) in enumerate(SCOL):
@@ -1411,12 +1439,14 @@ jobs:
 
 
           def narrow_def(name):
+              if name == "Timing":
+                  return "narrow bi"
               return "narrow menu" if PARAMS.lookup(name, "make_silver").is_discrete and name not in ("Amount", "Vel", "Prob") else "narrow knob"
 
 
-          def narrow_component(style, overlay, frames):
+          def narrow_component(style, overlay, frames, strip="knob_uni.png"):
               kids = [gen_ui.entry("focus", "Focus", gen_ui.focus_data(style["accent"]), "0 0 214 107", "No", "Show", "WhenFocussed"),
-                      gen_ui.entry("knob", "Knob", gen_ui.knob_filmstrip_data("knob_uni.png", frames), "8 8 90 90", "No", "Show", "Always"),
+                      gen_ui.entry("knob", "Knob", gen_ui.knob_filmstrip_data(strip, frames), "8 8 90 90", "No", "Show", "Always"),
                       gen_ui.entry("name", "Label", gen_ui.label_data("Name", style["muted"], 22.0), "106 16 106 32", "No", "Show", "Always"),
                       gen_ui.entry("value", "Label", gen_ui.label_data("Value", style["text"], 26.0), "106 50 106 38", "No", "Show", "Always")]
               return gen_ui.component_definition(gen_ui.control_actions(overlay), kids, "00000000")
@@ -1455,6 +1485,7 @@ jobs:
               defs = get_key(get_key(pd, "componentDefinitions"), "localComponentDefinitions")
               for name, overlay in (("narrow knob", "knob overlay"), ("narrow menu", "menu overlay")):
                   defs.insert(0, gen_ui.obj(("key", name), ("value", narrow_component(style, overlay, KNOB_FRAMES))))
+              defs.insert(0, gen_ui.obj(("key", "narrow bi"), ("value", narrow_component(style, "knob overlay bipolar", KNOB_FRAMES, "knob_bi.png"))))
               if not any(get_key(d, "key") == "radio2" for d in defs):
                   raise SystemExit("make_silver: no two-way switch defined")
               light, dark = THEMES["Light"], THEMES["Dark"]
@@ -1467,7 +1498,7 @@ jobs:
               have = {get_key(r, "key") for r in repl}
               for name in ["Theme"] + [n for cols in STEP_KNOBS.values() for c in cols for n in c]:
                   p = PARAMS.lookup(name, "make_silver")
-                  if p.handle not in have and p.is_discrete and name != "Amount":
+                  if p.handle not in have and p.is_discrete and name not in ("Amount", "Timing"):
                       repl.append(gen_ui.obj(("key", p.handle), ("value", list(p.choices))))
                       have.add(p.handle)
               tabs = get_key(pd, "tabs")
@@ -1486,7 +1517,7 @@ jobs:
               """[(rectangle, names)]: groups of four, the first on the top row of knobs."""
               if page.name == "PATTERN":                           # the step under the cursor, and the pattern
                   return [(rect(TX - 3, line_y(0), 8 * TW - 2, 8 * RH), ["Note", "Vel", "Condition", "Prob"]),
-                          (rect(TX - 3, line_y(8), 8 * TW - 2, 8 * RH), ["Length", "Delay", "Retrig", "Effect"]),
+                          (rect(TX - 3, line_y(8), 8 * TW - 2, 8 * RH), ["Length", "Timing", "Retrig", "Effect"]),
                           (rect(LCD[0] - 3, LCD[1] - 3, LCD[2] + 6, LCD[3] + 6), ["Pattern", "Rate", "Swing", "Advance"])]
               if is_step(page):
                   return [(rect(KNOB_X[c] - 1, KNOB_Y - 4, 216, (len(names) - 1) * KNOB_P + 107 + 8), list(names))
@@ -1540,6 +1571,14 @@ jobs:
                   K.rrect_outline(c, 1, 1, w - 2, RH - 2, 4.0, 2.0, AMBER + (255,))
                   write_png_rgba(f(name), w, c.rows())
               write_png_rgba(f("trk_hit.png"), 8, solid(8, 8, (255, 255, 255, 3)))     # nearly clear, so taps still land
+              write_png_rgba(f("trk_tint.png"), 8, solid(8, 8, (255, 255, 255, 30)))
+              for i, (name, _c) in enumerate(KEY_COLUMNS):
+                  w = column_box(i)[1]
+                  c = K.Canvas(w, 28)
+                  K.rrect(c, 0, 0, w - 2, 28, 5.0, PLAY_BLUE + (255,))
+                  rows = [bytearray(r) for r in c.rows()]
+                  left_text(rows, txt("cap", name), 8, 15, PANEL_TEXT)
+                  write_png_rgba(f("trk_tag_%d.png" % i), w, rows)
               chips = []
               for t in range(8):
                   for name, col, ink in (("trk_head_%d.png", TRACK_COL[t], (14, 15, 17)), ("trk_mute_%d.png", (44, 49, 60), PANEL_TEXT)):
@@ -1743,6 +1782,7 @@ jobs:
               kPort = kRowNo + kView, kDevice, kRange, kNowPlaying,
               kCells, kSteps = kCells + kView * kTracks * 3, kTaps = kSteps + kView * kCols, kRowTaps = kTaps + kView * kTracks,
               kKeyLit = kRowTaps + kView,                              // 1.0.1
+              kField,                                                 // 1.1.0
               kNumParams
           };
           enum { kKeyPagePrev = 0, kKeyPageNext, kKeyCopy, kKeyPaste, kKeyClear, kKeyUndo, kKeyNoteUp, kKeyNoteDown, kKeyOctUp,
@@ -1802,7 +1842,7 @@ jobs:
                   addParam(hidden(intParam("e_note", "Note", 0, 129, 0)));
                   addParam(hidden(intParam("e_vel", "Vel", 0, 127, 0)));
                   addParam(hidden(choiceParam("e_len", "Length", std::vector<std::string>(kLenName, kLenName + kNumLen), 0)));
-                  addParam(hidden(intParam("e_delay", "Delay", 0, 23, 0)));
+                  addParam(hidden(intParam("e_delay", "Timing", -23, 23, 0)));        // Delay, 0..23, before 1.1.0
                   addParam(hidden(intParam("e_cond", "Condition", 0, kNumCond - 1, 0)));
                   addParam(hidden(intParam("e_prob", "Prob", 1, 100, 100, "%")));
                   addParam(hidden(intParam("e_retrig", "Retrig", 0, kNumRetrig - 1, 0)));
@@ -1838,6 +1878,7 @@ jobs:
                   each(kView * kTracks, "tap%d", "Tap %d", [](auto i, auto n, int) { return hidden(boolParam(i, n, false)); });
                   each(kView, "rtap%d", "Row Tap %d", [](auto i, auto n, int) { return hidden(boolParam(i, n, false)); });
                   addParam(hidden(intParam("key_lit", "Key Lit", 0, kNumKeys, 0)));              // 1 + the key that lights up for a moment
+                  addParam(hidden(intParam("field", "Key Column", 0, kNumKnobs, 0)));            // 1 + the knob the keyboard edits, 0 = keyboard off
 
                   preset("Init", 0, {});
                   preset("House Grid", 1, {});
@@ -1855,7 +1896,7 @@ jobs:
               {
                   PluginInfo i;
                   i.name = "Tracker Seq"; i.vendor = "gltchsqnz"; i.uniqueId = MPC_FOURCC('G', 'T', 'r', 'k');
-                  i.version = 1010; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
+                  i.version = 1100; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
                   return i;
               }
 
@@ -1973,7 +2014,7 @@ jobs:
               bool formatValue(int i, float v, std::string& out) override
               {
                   const int k = (int)std::lround(v);
-                  if (i >= kTaps) return false;                        // taps and Key Lit: never read as text
+                  if (i >= kTaps) return false;                        // taps, Key Lit, Key Column: never read as text
                   if (i >= kSteps) { out = codeText((i - kSteps) % kCols, k); return true; }
                   if (i >= kCells) { const int c = (i - kCells) % 3; out = codeText(c == 2 ? 8 : c, k); return true; }
                   if (i >= kRowNo && i < kRowNo + kView) { out = k ? two(k - 1) : " "; return true; }
@@ -1983,7 +2024,7 @@ jobs:
                   {
                       case kKnob: out = k == 0 ? "-" : k == kOff ? "OFF" : noteName(k - 2); return true;
                       case kKnob + 1: out = k ? std::to_string(k) : "-"; return true;
-                      case kKnob + 3: out = std::to_string(k) + "/24"; return true;
+                      case kKnob + 3: out = k ? timeText(k) + "/24" : "0"; return true;
                       case kKnob + 4: out = condName(k); return true;
                       case kKnob + 6: out = k ? "x" + std::to_string(kRetrig[k % kNumRetrig]) : "-"; return true;
                       case kKnob + 9: out = amountText(getInt(kKnob + 8), k); return true;
@@ -2010,7 +2051,7 @@ jobs:
               static Cell clean(Cell c)
               {
                   c.note = std::min<uint8_t>(c.note, 129); c.vel &= 127; c.len = std::min<uint8_t>(c.len, kNumLen - 1);
-                  c.delay = std::min<uint8_t>(c.delay, 23); c.cond = std::min<uint8_t>(c.cond, kNumCond - 1);
+                  c.setTiming(c.timing()); c.cond = std::min<uint8_t>(c.cond, kNumCond - 1);
                   c.miss = std::min<uint8_t>(c.miss, 99); c.retrig = std::min<uint8_t>(c.retrig, kNumRetrig - 1);
                   c.ramp = std::min<uint8_t>(c.ramp, 2); c.fx = std::min<uint8_t>(c.fx, kNumFx - 1); c.amount &= 127;
                   return c;
@@ -2122,7 +2163,7 @@ jobs:
                   remember(1 << 30);
                   Cell& c = pat_[editPat()].c[k % player_.trackLen(track_)][track_];
                   c.note = (uint8_t)(std::min(129, n + 2)); c.vel = (uint8_t)vel; c.len = (uint8_t)getInt(kNewLen);
-                  c.delay = (uint8_t)std::min(23, (int)(frac * 24));
+                  c.setTiming((int)std::lround(frac * 24));
                   player_.skipRow(track_, k);
               }
               void playOff(int n, double at)
@@ -2149,6 +2190,7 @@ jobs:
               {
                   if (code > 255) return;
                   if (code == 29 || code == 97) { ctrl_ = down; return; }
+                  if (code == 42 || code == 54) { shift_ = down; return; }
                   if (!down)
                   {
                       if (keyNote_[code]) { playOff(keyNote_[code] - 1, clock_); keyNote_[code] = 0; }
@@ -2159,6 +2201,7 @@ jobs:
                       if (code == 46) action(kKeyCopy); else if (code == 47) action(kKeyPaste); else if (code == 44) action(kKeyUndo);
                       return;
                   }
+                  if (stepKey(code)) return;
                   // tracker layout by key position: Z S X D C .. is one octave, Q 2 W 3 E .. the next
                   static const int lo[] = {44, 31, 45, 32, 46, 47, 34, 48, 35, 49, 36, 50};
                   static const int hi[] = {16, 3, 17, 4, 18, 19, 6, 20, 7, 21, 8, 22, 23, 10, 24, 11, 25};
@@ -2189,6 +2232,85 @@ jobs:
                       default:
                           if (code >= 59 && code < 59 + kTracks) write(kMute + code - 59, getInt(kMute + code - 59) ? 0.0f : 1.0f);  // F1-F8
                   }
+              }
+
+              // ---- the step knobs from the keyboard: Shift + arrows, and the number pad ---------------------------------------
+              bool stepKey(int code)
+              {
+                  static const int big[kNumKnobs] = {12, 10, 4, 6, 8, 10, 2, 1, 4, 16};
+                  static const int pad[] = {82, 79, 80, 81, 75, 76, 77, 71, 72, 73};          // number pad 0 - 9
+                  if (shift_) switch (code)
+                  {
+                      case 105: field_ = (field_ + kNumKnobs - 1) % kNumKnobs; typed_ = -1; return true;
+                      case 106: field_ = (field_ + 1) % kNumKnobs; typed_ = -1; return true;
+                      case 103: nudge(1); return true;
+                      case 108: nudge(-1); return true;
+                      case 104: nudge(big[field_]); return true;
+                      case 109: nudge(-big[field_]); return true;
+                      case 111: case 14: resetField(); return true;
+                      case 15: moveTo(row_, track_ - 1); return true;
+                      default: break;
+                  }
+                  for (int d = 0; d < 10; ++d) if (pad[d] == code) { type(d); return true; }
+                  switch (code)
+                  {
+                      case 78: nudge(1); return true;                                         // + -
+                      case 74: nudge(-1); return true;
+                      case 83: resetField(); return true;                                     // .
+                      case 55: if (field_ == 3) knob(3, -cell().timing()); return true;       // * = early <-> late
+                      case 96: typed_ = -1; moveTo(row_ + std::max(1, getInt(kAdvance)), track_); return true;    // Enter
+                      default: return false;
+                  }
+              }
+              void nudge(int by)
+              {
+                  typed_ = -1;
+                  const int lo = (int)param(kKnob + field_).min, hi = (int)param(kKnob + field_).max;
+                  const int was = (int)knobValue(cell(), field_);
+                  int v = std::min(hi, std::max(lo, was + by));
+                  if (field_ == 0 && by < -1 && was > 2) v = std::max(2, v);                  // an octave down never ends at OFF
+                  if (v != was) knob(field_, v);
+              }
+              void resetField()
+              {
+                  typed_ = -1;
+                  const int v[kNumKnobs] = {0, getInt(kVelocity), getInt(kNewLen), 0, 0, 100, 0, 0, 0, 0};
+                  knob(field_, v[field_]);
+              }
+              void type(int digit)                                    // digits that follow each other within 1.5 s make one number
+              {
+                  const int at = cellId() * kNumKnobs + field_, hi = (int)param(kKnob + field_).max;
+                  const bool more = typed_ >= 0 && typedAt_ == at && clock_ - typedTime_ < fs_ * 1.5;
+                  const int last = more ? typed_ : 0, full = last * 10 + digit;
+                  typedAt_ = at; typedTime_ = clock_; typed_ = full;
+                  auto rows = [](int n) { for (int i = 0; i < kNumLen; ++i) if (kLen[i] == (float)n) return i; return -1; };
+                  int v = -1;
+                  switch (field_)
+                  {
+                      case 0: typed_ = full <= 127 ? full : digit; v = typed_ + 2; break;      // the MIDI note number
+                      case 2: v = rows(full); if (v < 0) { typed_ = digit; v = rows(digit); } break;       // rows; 0 = Hold
+                      case 4:                                                                  // 2 then 4 = 2:4; 0 = none
+                          if (digit == 0) v = 0;
+                          else if (last >= 1 && digit >= 2 && digit <= 8 && last <= digit)
+                          {
+                              v = kRatio + last - 1;
+                              for (int b = 2; b < digit; ++b) v += b;
+                              typed_ = 0;
+                          }
+                          else typed_ = digit;
+                          break;
+                      case 6: v = digit < 2 ? 0 : digit <= 8 ? digit - 1 : -1; break;          // x2 - x8
+                      case 7: v = digit <= 2 ? digit : -1; break;
+                      case 9:
+                          if (cell().fx != kFxArp && cell().fx != kFxChord) { typed_ = v = full <= hi ? full : digit; break; }
+                          v = (last <= 7 ? last : 0) * 16 + digit;                             // two intervals: 3 then 7 = 37
+                          typed_ = digit;
+                          break;
+                      default: typed_ = v = full <= hi ? full : digit; break;
+                  }
+                  if (v < 0) return;
+                  if (field_ == 3 && more && cell().timing() < 0) v = -v;
+                  knob(field_, std::max((int)param(kKnob + field_).min, std::min(hi, v)));
               }
 
               template <class F> void scope(F f)                      // every step in the Scope
@@ -2327,7 +2449,7 @@ jobs:
                           c.note = (uint8_t)v; break;
                       case 1: c.vel = (uint8_t)(c.note > kOff ? std::max(1, v) : v); break;
                       case 2: c.len = (uint8_t)v; break;
-                      case 3: c.delay = (uint8_t)v; break;
+                      case 3: c.setTiming(v); break;
                       case 4: c.cond = (uint8_t)v; break;
                       case 5: c.miss = (uint8_t)(100 - v); break;
                       case 6: c.retrig = (uint8_t)v; break;
@@ -2338,7 +2460,7 @@ jobs:
               }
               static float knobValue(const Cell& c, int i)
               {
-                  const int v[kNumKnobs] = {c.note, c.vel, c.len, c.delay, c.cond, 100 - c.miss, c.retrig, c.ramp, c.fx, c.amount};
+                  const int v[kNumKnobs] = {c.note, c.vel, c.len, c.timing(), c.cond, 100 - c.miss, c.retrig, c.ramp, c.fx, c.amount};
                   return (float)v[i];
               }
 
@@ -2396,6 +2518,7 @@ jobs:
               void refresh()                                           // every 256 samples
               {
                   report(kKeyLit, (float)lit_);
+                  report(kField, getInt(kKeyboard) ? (float)(field_ + 1) : 0.0f);
                   const int len = patLen(), ep = editPat();
                   const bool here = player_.playing() && player_.current() == ep;
                   if (following())
@@ -2449,7 +2572,7 @@ jobs:
                       {
                           const int row = rows[k / kCols];
                           const Cell x = row < 0 ? Cell() : pat_[ep].c[row][track_];
-                          const int v[kCols] = {noteCode(x), velCode(x), lenCode(x), x.delay, x.cond, probCode(x), retrigCode(x), fxCode(x)};
+                          const int v[kCols] = {noteCode(x), velCode(x), lenCode(x), timeCode(x), x.cond, probCode(x), retrigCode(x), fxCode(x)};
                           if (report(kSteps + k, (float)v[k % kCols])) --left;
                           continue;
                       }
@@ -2477,7 +2600,9 @@ jobs:
               UsbKeys keys_;
               std::atomic<bool> loaded_{false}, staged_{false}, blocked_{false};
               double fs_ = 44100.0, clock_ = 0, estNs_ = 0, free_ = 0, sentAt_[128];
-              bool wasMpc_ = false, wasGoing_ = false, browse_ = false, ctrl_ = false;
+              double typedTime_ = 0;
+              int field_ = 0, typed_ = -1, typedAt_ = -1;              // the column the keyboard edits, the number being typed
+              bool wasMpc_ = false, wasGoing_ = false, browse_ = false, ctrl_ = false, shift_ = false;
               int row_ = 0, track_ = 0, top_ = 0, lastNote_ = 62, lastPattern_ = 1;
               uint16_t audition_[128];
               uint8_t keyNote_[256];
@@ -2780,6 +2905,8 @@ jobs:
               }
 
           private:
+              // held down, these go on: arrows, Page Up / Down, number pad - +
+              static bool repeats(int c) { return c == 103 || c == 108 || c == 105 || c == 106 || c == 104 || c == 109 || c == 74 || c == 78; }
               void say(const std::string& t)
               {
                   std::lock_guard<std::mutex> l(m_);
@@ -2824,6 +2951,7 @@ jobs:
                       if (n <= 0) { if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue; shut(); say("Unplugged"); continue; }
                       for (size_t i = 0; i < (size_t)n / sizeof(ev[0]); ++i)
                       {
+                          if (ev[i].type == EV_KEY && ev[i].value == 2 && repeats(ev[i].code)) { push(ev[i].code); continue; }
                           if (ev[i].type != EV_KEY || ev[i].value > 1 || ev[i].code == 0 || ev[i].code > 255) continue;
                           const int k = ev[i].code;
                           held_[k] = ev[i].value == 1;
@@ -2891,9 +3019,12 @@ jobs:
           // One step. All zero = empty. Never reorder the fields: they are saved in projects.
           struct Cell
           {
-              uint8_t note = 0, vel = 0, len = 0, delay = 0;   // len: index into kLen; delay: 1/24 of a row
+              uint8_t note = 0, vel = 0, len = 0, delay = 0;   // len: index into kLen; delay: timing in 1/24 of a row,
+                                                               // signed since 1.1.0 (negative = early), see timing()
               uint8_t cond = 0, miss = 0;                      // miss = 100 - probability
               uint8_t retrig = 0, ramp = 0, fx = 0, amount = 0;
+              int timing() const { return (int8_t)delay; }
+              void setTiming(int t) { delay = (uint8_t)(int8_t)(t < -23 ? -23 : t > 23 ? 23 : t); }
               bool empty() const { return !note && !fx; }
               bool blank() const { return !(note | vel | len | delay | cond | miss | retrig | ramp | fx | amount); }
           };
@@ -2948,6 +3079,8 @@ jobs:
           inline int noteCode(const Cell& c) { return c.note; }
           inline int velCode(const Cell& c) { return c.note > kOff ? c.vel : 0; }
           inline int lenCode(const Cell& c) { return c.note > kOff ? c.len + 1 : 0; }
+          inline int timeCode(const Cell& c) { const int t = c.timing(); return t < 0 ? 100 - t : t; }      // 1..23 late, 101..123 early
+          inline std::string timeText(int t) { return (t > 0 ? "+" : "") + std::to_string(t); }
           inline int probCode(const Cell& c) { return c.miss ? 101 - c.miss : 0; }
           inline int retrigCode(const Cell& c) { return c.retrig ? c.retrig * 3 + c.ramp : 0; }
           inline int fxCode(const Cell& c) { return c.fx ? c.fx * 128 + c.amount : 0; }
@@ -2958,10 +3091,11 @@ jobs:
               if (c.miss) return 100 + (100 - c.miss);
               if (c.retrig) return 250 + c.retrig;
               if (c.fx) return 300 + c.fx;
-              if (c.delay) return 350 + c.delay;
+              if (c.timing() > 0) return 350 + c.timing();
+              if (c.timing() < 0) return 374 - c.timing();
               return 0;
           }
-          inline std::string codeText(int column, int k)       // columns: 0 note 1 vel 2 len 3 delay 4 cond 5 prob 6 retrig 7 fx 8 mark
+          inline std::string codeText(int column, int k)       // columns: 0 note 1 vel 2 len 3 timing 4 cond 5 prob 6 retrig 7 fx 8 mark
           {
               if (k <= 0) return ".";
               switch (column)
@@ -2969,7 +3103,7 @@ jobs:
                   case 0: return k == kOff ? "OFF" : noteName(k - 2);
                   case 1: return std::to_string(k);
                   case 2: return kLenName[(k - 1) % kNumLen];
-                  case 3: return two(k);
+                  case 3: return timeText(k > 100 ? 100 - k : k);
                   case 4: return condName(k);
                   case 5: return std::to_string(k - 1) + "%";
                   case 6: return "R" + std::to_string(kRetrig[(k / 3) % kNumRetrig]) + (k % 3 == 1 ? " UP" : k % 3 == 2 ? " DN" : "");
@@ -2979,7 +3113,7 @@ jobs:
                       if (k < 250) return std::to_string(k - 100) + "%";
                       if (k < 300) return "R" + std::to_string(kRetrig[(k - 250) % kNumRetrig]);
                       if (k < 350) return kFxTag[(k - 300) % kNumFx];
-                      return "D" + two(k - 350);
+                      return timeText(k > 374 ? 374 - k : k - 350);
               }
           }
 
@@ -2989,7 +3123,7 @@ jobs:
           // Player.h - plays the patterns: clocks, conditions, retrigs and effects (gltchsqnz, MIT licence). Audio thread only.
           //
           // Song position (quarter notes) -> rows (Rate, Swing) -> each track's own rows (Speed, Length) -> a step:
-          //   condition + probability -> Delay -> note on(s) -> Retrig / Arp / Slide / Vibrato -> note off (Length).
+          //   condition + probability -> Timing -> note on(s) -> Retrig / Arp / Slide / Vibrato -> note off (Length).
           // A track is monophonic (a Chord counts as one note): a new step ends the one before it.
           #pragma once
           #include "Pattern.h"
@@ -3026,7 +3160,11 @@ jobs:
               bool playing() const { return playing_; }
               int current() const { return cur_; }
               int trackLen(int t) const { return s.len[t] > 0 ? s.len[t] : s.patLen[cur_]; }
-              int playRow(int t) const { return playing_ && tr_[t].k >= 0 ? (int)(tr_[t].k % trackLen(t)) : -1; }
+              int playRow(int t) const                          // by the clock, not by what has fired: early steps fire ahead of it
+              {
+                  const double q = (view_ - anchor_) * s.speed[t];
+                  return playing_ && q > -1e-6 ? (int)((long long)(q + 1e-6) % trackLen(t)) : -1;
+              }
               int dest(int t) const { return (s.onePort ? 8 : t) << 4 | s.channel[t]; }
 
               void add(double at, int dest, int status, int d1, int d2)
@@ -3050,11 +3188,11 @@ jobs:
                   {
                       playing_ = true; offset_ = 0; anchor_ = 0; cur_ = s.wanted;
                       for (Track& x : tr_) x = Track();
-                      late_ = n;
+                      late_ = n; begin_ = t0;
                   }
                   else if (std::fabs(ppq - expect_) > s.rowPpq * 0.05)        // the song looped or was moved
                   {
-                      if (s.restart) { offset_ = 0; anchor_ = 0; cur_ = s.wanted; rewind(); late_ = n; }
+                      if (s.restart) { offset_ = 0; anchor_ = 0; cur_ = s.wanted; rewind(); late_ = n; begin_ = t0; }
                       else offset_ += std::round((expect_ - ppq) / s.rowPpq) * s.rowPpq;
                   }
                   expect_ = ppq + n * per_;
@@ -3069,33 +3207,36 @@ jobs:
                   if (s.wanted != cur_ && s.changeNow) { for (Track& x : tr_) x.cond = false;
                       cur_ = s.wanted; }
                   double from = t0;
+                  limit_ = kNever;
                   const double end = t0 + n;
                   if (s.wanted != cur_)
                   {
                       const int len = s.patLen[cur_];
                       const double m = std::ceil((warp(pos0_ / s.rowPpq) - anchor_) / len - 1e-6) * len + anchor_;
                       const double at = std::max(t0, timeOf(m));
+                      limit_ = m;                                             // the old pattern does not reach past here, not even early
                       if (at < end)
                       {
                           run(from, at);
-                          from = at; anchor_ = m; cur_ = s.wanted;
+                          from = at; anchor_ = m; cur_ = s.wanted; begin_ = at; limit_ = kNever;
                           rewind();
                       }
                   }
                   run(from, end);
+                  view_ = warp((pos0_ + n * per_ * 0.5) / s.rowPpq);
               }
 
-              // The row of track t nearest to (or, exact, under) time at; frac = how far into it.
+              // The row of track t nearest to time at; frac (exact only) = how far after it, or before it when negative.
               long long rowAt(int t, double at, bool exact, double& frac) const
               {
                   const double raw = (pos0_ + (at - t0_) * per_) / s.rowPpq;
                   const double q = std::max(0.0, (warp(raw) - anchor_) * s.speed[t]);
-                  const long long k = (long long)std::floor(exact ? q + 1e-6 : q + 0.5);
-                  frac = exact ? std::max(0.0, q - (double)k) : 0.0;
+                  const long long k = (long long)std::floor(q + 0.5);
+                  frac = exact ? q - (double)k : 0.0;
                   return k;
               }
               void skipRow(int t, long long k) { if (k > tr_[t].k) tr_[t].skip = k; }   // just recorded: it has been heard already
-              void silence(int t, double at) { release(t, at); tr_[t].startAt = kNever; }
+              void silence(int t, double at) { release(t, at); tr_[t].waiting = 0; }
 
           private:
               static constexpr double kNever = 1e300;
@@ -3103,7 +3244,9 @@ jobs:
               {
                   long long k = -1, skip = -1;                  // last row played, a row to leave out once
                   bool cond = false;                            // last condition's result (for Pre / Nei)
-                  double startAt = 1e300; Cell step;            // the step waiting for its Delay
+                  int waiting = 0;                              // steps that wait for their Timing, the earliest first: a late
+                  double startAt[3] = {}; Cell next[3];         // step may still wait when an early one after it is due
+                  Cell step;                                    // the step that sounds
                   int num = 0, note[3] = {}, dest[3] = {};      // sounding
                   double offAt = 1e300, hitAt = 1e300, arpAt = 1e300, modAt = 1e300;
                   int hits = 0, hit = 0, vel = 100, chord[3] = {}, chordNum = 0, arp[3] = {}, arpPos = 0;
@@ -3137,25 +3280,44 @@ jobs:
                   for (int t = 0; t < kTracks; ++t)
                   {
                       Track& x = tr_[t];
-                      if (s.mute[t] && (x.num || x.hitAt < kNever)) { release(t, from); x.startAt = kNever; }
+                      if (s.mute[t] && (x.num || x.hitAt < kNever)) { release(t, from); x.waiting = 0; }
                       // a song that starts or loops inside a block: a row that began up to one block ago still plays,
                       // at its own time (everything leaves one block after the fact, so there is room for that)
                       long long next = std::max(0LL, (long long)std::ceil((m - late_ * per_ / s.rowPpq) * s.speed[t] - 1e-6));
                       if (x.k >= 0 && next <= x.k) next = x.k + 1;
+                      double now = from - late_;                              // one track never goes back in time
                       for (int guard = 0; guard < 400; ++guard)
                       {
-                          const double row = std::max(from - late_, timeOf(anchor_ + (double)next / s.speed[t]));
-                          const double first = std::min({x.offAt, row, x.startAt, x.hitAt, x.arpAt, x.modAt});
+                          const double row = std::max(from - late_, fireTime(t, next)), wait = x.waiting ? x.startAt[0] : kNever;
+                          double first = std::min({x.offAt, row, wait, x.hitAt, x.arpAt, x.modAt});
+                          if (std::min(row, wait) < first + 0.5) first = std::min(row, wait);    // at the same instant a new step wins
                           if (first >= to) break;
-                          const double at = std::max(first, from - late_);
-                          if (first == x.offAt) noteEnd(t, at);
-                          else if (first == row) { x.k = next; fire(t, next++, at); }
-                          else if (first == x.startAt) { x.startAt = kNever; start(t, at); }
+                          const double at = now = std::max(first, now);
+                          if (first == row) { x.k = next; fire(t, next++, at); }
+                          else if (first == wait)
+                          {
+                              x.step = x.next[0];
+                              for (int i = 1; i < x.waiting; ++i) { x.next[i - 1] = x.next[i]; x.startAt[i - 1] = x.startAt[i]; }
+                              --x.waiting;
+                              start(t, at);
+                          }
+                          else if (first == x.offAt) noteEnd(t, at);
                           else if (first == x.hitAt) hit(t, at);
                           else if (first == x.arpAt) arp(t, at);
                           else modulate(t, at);
                       }
                   }
+              }
+
+              // When row k of track t is due: early steps ahead of their row, but never before play (or the pattern) began.
+              double fireTime(int t, long long k) const
+              {
+                  const double m = anchor_ + (double)k / s.speed[t];
+                  if (m > limit_ - 1e-6) return kNever;
+                  const double row = timeOf(m);
+                  const int early = std::max(0, -pat_[cur_].c[k % trackLen(t)][t].timing());
+                  if (!early) return row;
+                  return std::max(row - early / 24.0 * rowSamples(t), std::min(row, begin_));
               }
 
               bool allowed(int t, const Cell& c, long long k)
@@ -3189,8 +3351,11 @@ jobs:
                   const bool ok = allowed(t, c, k);
                   if (x.skip == k) { x.skip = -1; return; }
                   if (!ok || s.mute[t]) return;
-                  x.step = c;
-                  x.startAt = at + c.delay / 24.0 * rowSamples(t);
+                  const double due = at + std::max(0, c.timing()) / 24.0 * rowSamples(t);
+                  int i = std::min(x.waiting, 2);
+                  for (; i > 0 && x.startAt[i - 1] > due; --i) { x.next[i] = x.next[i - 1]; x.startAt[i] = x.startAt[i - 1]; }
+                  x.next[i] = c; x.startAt[i] = due;
+                  x.waiting = std::min(3, x.waiting + 1);
               }
 
               void start(int t, double at)
@@ -3329,7 +3494,8 @@ jobs:
               Track tr_[kTracks];
               bool playing_ = false;
               int cur_ = 0;
-              double offset_ = 0, anchor_ = 0, expect_ = 0, lastRowPpq_ = 0, pos0_ = 0, t0_ = 0, per_ = 4.5e-5, late_ = 0;
+              double offset_ = 0, anchor_ = 0, expect_ = 0, lastRowPpq_ = 0, pos0_ = 0, t0_ = 0, per_ = 4.5e-5, late_ = 0, view_ = 0;
+              double begin_ = -1e300, limit_ = 1e300;           // sound no early step before begin_; the pattern ends at row limit_
               unsigned seed_ = 0x2545F491u;
           };
 
