@@ -59,7 +59,7 @@ jobs:
           {
             "name": "Ultra Limit",
             "manufacturer": "gltchsqnz",
-            "version": "1.0.2",
+            "version": "1.0.3",
             "format": "vst2",
             "kind": "effect",
             "uid": "GUlL",
@@ -366,6 +366,8 @@ jobs:
 
           1.0.0 confirmed on the MPC (8 Dec 2026): "it all checks out" except that the values and texts were left-aligned
           (fixed in 1.0.1, not yet on hardware).
+
+          **1.0.3 (19 Dec 2026), skin only:** the bit activity cells are centred on their panel (and taller); all panel text is white.
 
           **1.0.2 (9 Dec 2026), lighter on the CPU:** silence costs almost nothing (the true-peak and oversampling filters skip windows of zeros; bit-identical output), one log10 per gain change instead of two per sample, NEON for the oversampler's halfband filters; page backgrounds saved without an alpha channel and knob film strips with 63 frames instead of 127 (pixel-identical backgrounds; less to load when a page opens, which helps the gen1 MPCs). Parameters and presets unchanged.
 
@@ -961,7 +963,7 @@ jobs:
                   i.name = "Ultra Limit";
                   i.vendor = "gltchsqnz";
                   i.uniqueId = MPC_FOURCC('G', 'U', 'l', 'L');
-                  i.version = 1020; // 1.0.2: CPU
+                  i.version = 1030; // 1.0.3: skin only
                   i.isInstrument = false;
                   i.numInputs = 2;
                   i.numOutputs = 2;
@@ -3086,7 +3088,8 @@ jobs:
 
           # SHAPE: bit activity panel
           BITS_PANEL = (26, 446, 886, 156)
-          BIT_X0, BIT_PITCH, BIT_W, BIT_Y, BIT_H = 48, 36, 28, 486, 50
+          BIT_PITCH, BIT_W, BIT_Y, BIT_H = 36, 28, 486, 76
+          BIT_X0 = BITS_PANEL[0] + (BITS_PANEL[2] - (23 * BIT_PITCH + BIT_W)) // 2     # 1.0.3: cells centred on the panel
 
           # LOUDNESS panels
           L_READ = (26, 170, 614, 160)
@@ -3101,15 +3104,15 @@ jobs:
           PEAK_TXT_W = 68                             # IN / OUT values: narrower, clear of the ribbons' Q-Link rectangle
           VS_TXT_W = 140
           PEAK_FRAMES, ATTEN_FRAMES, LEVEL_FRAMES, VS_TXT_FRAMES = 822, 401, 301, 802
-          SCALE_RGB = (200, 208, 222)
-          ATTEN_SCALE = (255, 176, 112)
+          SCALE_RGB = (240, 245, 255)                 # 1.0.3: all panel text is white (LCD_TEXT)
+          ATTEN_SCALE = SCALE_RGB
 
           LCD_FACE = (21, 24, 30, 255)
           LCD_TEXT = "fff0f5ff"
-          LCD_MUTED = (143, 180, 240)
-          LCD_MUTED_HEX = "ff8fb4f0"
-          SCALE_HEX = "ffc8d0de"
-          ATTEN_CAP = (255, 170, 60)
+          LCD_MUTED = SCALE_RGB                       # captions; were light blue, ATTEN orange
+          LCD_MUTED_HEX = LCD_TEXT
+          SCALE_HEX = LCD_TEXT
+          ATTEN_CAP = SCALE_RGB
 
           CAPTIONS = {"Off": "OFF", "On": "ON", "Sample": "SAMPLE", "True Peak": "TP", "Soft": "SOFT", "Hard": "HARD",
                       "1x": "1x", "2x": "2x", "4x": "4x", "8x": "8x", "Clean": "CLEAN", "Warm": "WARM",
@@ -3518,7 +3521,7 @@ jobs:
 
           def draw_shape(rows):
               lcd_panel(rows, BITS_PANEL)
-              mask_at(rows, "small:BIT ACTIVITY", BITS_PANEL[0] + 22, BITS_PANEL[1] + 16, LCD_MUTED)
+              mask_at(rows, "small:BIT ACTIVITY", BIT_X0, BITS_PANEL[1] + 16, LCD_MUTED)
               for i in range(24):
                   paint_glyphs(rows, "%d" % (i + 1), 13, BIT_X0 + i * BIT_PITCH + BIT_W / 2.0, BIT_Y + BIT_H + 16, SCALE_RGB)
 

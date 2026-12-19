@@ -32,7 +32,7 @@ jobs:
           {
             "name": "Seq FX",
             "manufacturer": "gltchsqnz",
-            "version": "1.6.0",
+            "version": "1.6.1",
             "format": "vst2",
             "kind": "effect",
             "uid": "GFJg",
@@ -494,6 +494,8 @@ jobs:
           ```
 
           **1.5.1 (9 Dec 2026), lighter on the CPU:** settled parameter smoothers are no longer recomputed every sample (bit-identical output); page backgrounds saved without an alpha channel and knob film strips with 63 frames instead of 127 (pixel-identical backgrounds; less to load when a page opens, which helps the gen1 MPCs). Parameters and presets unchanged.
+
+          **1.6.1 (19 Dec 2026), skin only:** every page keeps the logo's 26 px gap from the screen edges, like the other plugins.
 
           **1.6.0 (15 Dec 2026), renamed Seq FX (was Glitch FX):** name only. The uid (GFJg), parameter ids, parameters, patterns, presets and sound are unchanged, so projects saved with Glitch FX open in Seq FX. The factory preset "Glitch FX" (program 0) is now called "Seq FX". Install: delete the old "gltchsqnz - VST - Glitch FX" folder from the MPC first, then copy in the Seq FX folder (the name Glitch FX now belongs to a new stutter plugin, which installs into a folder of that name).
 
@@ -1403,7 +1405,7 @@ jobs:
                   i.name = "Seq FX";
                   i.vendor = "gltchsqnz";
                   i.uniqueId = MPC_FOURCC('G', 'F', 'J', 'g');
-                  i.version = 1600; // 1.6.0: renamed from Glitch FX
+                  i.version = 1610; // 1.6.1: skin only (26 px screen edges)
                   i.isInstrument = false;
                   i.numInputs = 2;
                   i.numOutputs = 2;
@@ -2179,8 +2181,14 @@ jobs:
           STEPS = 16
 
           # ---- geometry (tab coordinates, 1280 x 628) -----------------------------------------------------
-          CELL_W, CELL_H = 60, 44                    # step cell (Button images are drawn at their native size)
-          GX0 = 182                                  # left edge of step 1
+          # 1.6.1: everything keeps the logo plate's 26 px corner gap from the screen edges, as in the other plugins. Panels run
+          # x 26 .. 1254 and stop 16 px above the logo plate (458); knob rings start 8 px inside their slot, so the slots
+          # start at EDGE - 8 = 18 with a 44 px gap (18 / 340 / 662 / 984).
+          EDGE = LOGO_MARGIN
+          SLOT_EDGE, SLOT_PITCH = EDGE - 8, 322
+          PANEL_W, PANEL_BOTTOM = 1280 - 2 * EDGE, 628 - EDGE - LOGO_PLATE - 16      # 1228, 458
+          CELL_W, CELL_H = 60, 42                    # step cell (Button images are drawn at their native size)
+          GX0 = 166                                  # left edge of step 1
 
 
           def cell_x(s):
@@ -2190,25 +2198,25 @@ jobs:
 
           GRID_W = cell_x(STEPS - 1) + CELL_W - GX0  # 1074
           LED_H = 10                                 # LED strip frame height
-          LANE_X = 22                                # lane colour bar; the name follows at LANE_X + 18
+          LANE_X = 38                                # lane colour bar; the name follows at LANE_X + 18
 
           # GRID page
-          GRID_PANEL = (10, 6, 1260, 444)
-          NUM_BASE = 20                              # baseline of the step numbers
-          GRID_LED_Y = 28
-          ROW_Y0, ROW_PITCH = 53, 49                 # first lane row, row pitch
-          PAT_X0, PAT_Y, PAT_W, PAT_H, PAT_GAP = 24, 474, 64, 52, 8
-          LENGTH_SLOT = (620, 468)
+          GRID_PANEL = (EDGE, EDGE, PANEL_W, PANEL_BOTTOM - EDGE)
+          NUM_BASE = 41                              # baseline of the step numbers
+          GRID_LED_Y = 49
+          ROW_Y0, ROW_PITCH = 75, 47                 # first lane row, row pitch
+          PAT_X0, PAT_Y, PAT_W, PAT_H, PAT_GAP = EDGE - 1, 496, 64, 52, 8      # key faces start 1 px inside the image
+          LENGTH_SLOT = (620, 484)
 
           # FX pages: two blocks (knob row, LEDs, lane cells)
-          BLOCK_Y = (14, 226)
-          KNOB_X0, KNOB_PITCH = 21, 320
-          FX_LED_DY = 122                            # LED strip below the top of the knob row
-          FX_CELL_DY = 144                           # lane cells below the top of the knob row
+          BLOCK_Y = (SLOT_EDGE, 255)
+          KNOB_X0, KNOB_PITCH = SLOT_EDGE, SLOT_PITCH
+          FX_LED_DY = 131                            # LED strip below the top of the knob row
+          FX_CELL_DY = 153                           # lane cells below the top of the knob row
 
           # MAIN page
-          MAIN_Y = (4, 118, 232, 346)              # 4 rows: timing, pattern/mix/level, Depth x 8
-          THEME_SLOT = (21, 470)                    # 1.4.0: the Theme switch on MAIN, under the Depth rows (no Q-Link)
+          MAIN_Y = (18, 129, 240, 351)              # 4 rows: timing, pattern/mix/level, Depth x 8
+          THEME_SLOT = (EDGE - 16, 500)                    # 1.4.0: the Theme switch on MAIN, under the Depth rows (no Q-Link)
 
           # Pre-rendered text (Poppins Bold, SIL OFL), 8-bit alpha, zlib + base64.
           # key: (width, height, baseline row, data).
@@ -2624,7 +2632,6 @@ jobs:
           # --------------------------------------------------------------------------------------------
           # Control layout
           # --------------------------------------------------------------------------------------------
-          GRID_GAP = gen_ui.SLOT_X[1] - gen_ui.SLOT_X[0] - gen_ui.SLOT_W      # the grid's normal gap (42 px)
           SEG_Y = 46          # top of the segment buttons inside their slot (the SDK uses 54); leaves room for the names below
           PARAMS = None       # gen_ui.ParamTable, set in main()
 
@@ -2755,10 +2762,10 @@ jobs:
                   row = [i for i in idx if i // 4 == r]
                   if not row:
                       continue
-                  total = len(row) * gen_ui.SLOT_W + (len(row) - 1) * GRID_GAP
+                  total = gen_ui.SLOT_W + (len(row) - 1) * SLOT_PITCH
                   x0 = (gen_ui.SCREEN_W - total) // 2
                   for j, i in enumerate(row):
-                      out.append((i, x0 + j * (gen_ui.SLOT_W + GRID_GAP), MAIN_Y[r]))
+                      out.append((i, x0 + j * SLOT_PITCH, MAIN_Y[r]))
               return out
 
 
@@ -2871,11 +2878,12 @@ jobs:
                   x2 = LENGTH_SLOT[0] + gen_ui.SLOT_W + pad
                   return [rect(PAT_X0 - pad, LENGTH_SLOT[1] - pad, x2 - (PAT_X0 - pad), gen_ui.SLOT_H + 2 * pad)]
               rects = []
+              vpad = 1 if page.name == "MAIN" else pad         # 1.6.1: MAIN's four rows are close; their rectangles must not overlap
               pos = slot_positions(page)
               for y in sorted({p[2] for p in pos}):
                   xs = [p[1] for p in pos if p[2] == y]
                   x, x2 = min(xs) - pad, max(xs) + gen_ui.SLOT_W + pad
-                  rects.append(rect(max(x, 2), y - pad, min(x2, gen_ui.SCREEN_W - 2) - max(x, 2), gen_ui.SLOT_H + 2 * pad))
+                  rects.append(rect(max(x, 2), y - vpad, min(x2, gen_ui.SCREEN_W - 2) - max(x, 2), gen_ui.SLOT_H + 2 * vpad))
               return rects
 
 
@@ -3101,11 +3109,11 @@ jobs:
                   for lane in range(len(LANES)):
                       lane_label(rows, lane, ROW_Y0 + lane * ROW_PITCH)
                   keys_w = 8 * PAT_W + 7 * PAT_GAP
-                  text_at(rows, "cap:PATTERN", PAT_X0 + keys_w / 2.0, PAT_Y + PAT_H + 26, TEXT_BLACK)
+                  text_at(rows, "cap:PATTERN", PAT_X0 + keys_w / 2.0, PAT_Y + PAT_H + 24, TEXT_BLACK)
               elif page.name in FX_PAGES:
                   for b, lane in enumerate(FX_PAGES[page.name]):
                       y = BLOCK_Y[b]
-                      light_panel(rows, (10, y + FX_LED_DY - 10, 1260, FX_CELL_DY - FX_LED_DY + CELL_H + 18))
+                      light_panel(rows, (EDGE, y + FX_LED_DY - 10, PANEL_W, FX_CELL_DY - FX_LED_DY + CELL_H + 18))
                       led_well(rows, y + FX_LED_DY)
                       ribbon_channel(rows, y + FX_CELL_DY)
                       lane_label(rows, lane, y + FX_CELL_DY)            # centred on the pads / sunken channel

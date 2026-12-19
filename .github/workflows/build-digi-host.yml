@@ -58,7 +58,7 @@ jobs:
           {
             "name": "Digi Host",
             "manufacturer": "gltchsqnz",
-            "version": "1.5.3",
+            "version": "1.5.4",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GDgH",
@@ -472,7 +472,7 @@ jobs:
           DHEOF
           mkdir -p "$(dirname "README.md")"
           cat > "README.md" <<'DHEOF'
-          # Digi Host (gltchsqnz, 1.5.3)
+          # Digi Host (gltchsqnz, 1.5.4)
 
           Multitrack audio from an Elektron **Digitakt II** or **Digitone II** into the MPC over a single USB
           cable. Digi Host is a mixer for the machine's 16 tracks, Delay, Reverb, Chorus and audio Input
@@ -563,6 +563,7 @@ jobs:
 
           ## Changes
 
+          - 1.5.4: Skin only: the captions in MAIN's status panel are white.
           - 1.5.3: No log file: Digi Host no longer writes `digi-host-log.txt` (the MPC runs from an SD card, so nothing is
             written while you work). Sound, MIDI and pages unchanged. An old `digi-host-log.txt` in the plugin folder can be
             deleted.
@@ -1386,7 +1387,7 @@ jobs:
           mkdir -p "$(dirname "src/DigiHost.cpp")"
           cat > "src/DigiHost.cpp" <<'DHEOF'
           // Digi Host - Elektron Digitakt II / Digitone II multitrack audio into the MPC over one USB cable.
-          // gltchsqnz. Version 1.5.3.
+          // gltchsqnz. Version 1.5.4.
           //
           // Streams the device's 42 Overbridge-protocol output channels (Main, Track 1-16, Delay, Reverb, Chorus,
           // Input; all stereo) over USB into the hub (DigiEngine.h), resamples them from 48 kHz to the MPC's rate with
@@ -2033,7 +2034,7 @@ jobs:
                   info.name         = "Digi Host";
                   info.vendor       = "gltchsqnz";
                   info.uniqueId     = MPC_FOURCC('G', 'D', 'g', 'H');
-                  info.version      = 1530;           // 1.5.3
+                  info.version      = 1540;           // 1.5.4
                   info.isInstrument = true;
                   info.numInputs    = 0;
                   info.numOutputs   = 2;              // 1.1.0: the mix (1.0.0 had 8 stereo outputs)
@@ -3295,7 +3296,7 @@ jobs:
 
           LCD = (21, 24, 30)
           LCD_TEXT = "fff0f5ff"
-          LCD_MUTED = "ff8fb4f0"
+          LCD_MUTED = LCD_TEXT       # 1.5.4: panel captions white (were light blue ff8fb4f0)
 
           # Pre-rendered text (Poppins Bold, SIL OFL), 8-bit alpha, zlib + base64.
           # key: (width, height, baseline row, data).

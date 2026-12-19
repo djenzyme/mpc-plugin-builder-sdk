@@ -58,7 +58,7 @@ jobs:
           {
             "name": "Syn Host",
             "manufacturer": "gltchsqnz",
-            "version": "1.0.3",
+            "version": "1.0.4",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GSyH",
@@ -115,7 +115,7 @@ jobs:
           SHEOF
           mkdir -p "$(dirname "README.md")"
           cat > "README.md" <<'SHEOF'
-          # Syn Host (gltchsqnz, 1.0.3)
+          # Syn Host (gltchsqnz, 1.0.4)
 
           Multitrack audio from an Elektron **Syntakt** into the MPC over a single USB cable. Syn Host is a
           mixer for the Syntakt's 12 tracks, Analog FX, Delay/Reverb and audio Input (faders, pan on the 12
@@ -209,6 +209,7 @@ jobs:
 
           ## Changes
 
+          - 1.0.4: Skin only: the captions in MAIN's status panel are white.
           - 1.0.3: No log file: Syn Host no longer writes `syn-host-log.txt` (it added a line every 30 s while streaming; the
             MPC runs from an SD card, so nothing is written while you work now). Sound and pages unchanged. An old
             `syn-host-log.txt` in the plugin folder can be deleted.
@@ -990,7 +991,7 @@ jobs:
           SHEOF
           mkdir -p "$(dirname "src/SynHost.cpp")"
           cat > "src/SynHost.cpp" <<'SHEOF'
-          // Syn Host - Elektron Syntakt multitrack audio into the MPC over one USB cable. gltchsqnz. Version 1.0.3.
+          // Syn Host - Elektron Syntakt multitrack audio into the MPC over one USB cable. gltchsqnz. Version 1.0.4.
           //
           // The Syntakt version of Digi Host (Digitakt II / Digitone II). Streams the Syntakt's 20 Overbridge-protocol
           // output channels (Main L/R, Track 1-12 mono, Analog FX L/R, Delay/Reverb L/R, Input L/R) over USB into the
@@ -1379,7 +1380,7 @@ jobs:
                   info.name         = "Syn Host";
                   info.vendor       = "gltchsqnz";
                   info.uniqueId     = MPC_FOURCC('G', 'S', 'y', 'H');
-                  info.version      = 1030;           // 1.0.3
+                  info.version      = 1040;           // 1.0.4
                   info.isInstrument = true;
                   info.numInputs    = 0;
                   info.numOutputs   = 2;              // the mix
@@ -2654,7 +2655,7 @@ jobs:
 
           LCD = (21, 24, 30)
           LCD_TEXT = "fff0f5ff"
-          LCD_MUTED = "ff8fb4f0"
+          LCD_MUTED = LCD_TEXT       # 1.0.4: panel captions white (were light blue ff8fb4f0)
 
           # Pre-rendered text (Poppins Bold, SIL OFL), 8-bit alpha, zlib + base64.
           # key: (width, height, baseline row, data).
