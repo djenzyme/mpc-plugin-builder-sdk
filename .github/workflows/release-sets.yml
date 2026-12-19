@@ -71,6 +71,10 @@ jobs:
     if: inputs.set == 'all' || inputs.set == 'seq'
     uses: ./.github/workflows/build-life-seq.yml
 
+  tracker-seq:
+    if: inputs.set == 'all' || inputs.set == 'seq'
+    uses: ./.github/workflows/build-tracker-seq.yml
+
   blofeld-edit:
     if: inputs.set == 'all' || inputs.set == 'edit'
     uses: ./.github/workflows/build-blofeld-edit.yml
@@ -100,7 +104,7 @@ jobs:
     uses: ./.github/workflows/build-ultra-limit.yml
 
   release:
-    needs: [glitch-fx, seq-fx, twist-fx, filth-fx, rise-fx, comb-filter, sync-filter, analysis-meter, utility-meter, arp-seq, life-seq, blofeld-edit, hydra-edit, digi-host, digi-track, syn-host, syn-track, ultra-limit]
+    needs: [glitch-fx, seq-fx, twist-fx, filth-fx, rise-fx, comb-filter, sync-filter, analysis-meter, utility-meter, arp-seq, life-seq, tracker-seq, blofeld-edit, hydra-edit, digi-host, digi-track, syn-host, syn-track, ultra-limit]
     # Runs when every selected build passed (builds outside the chosen set are skipped, which is fine).
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest

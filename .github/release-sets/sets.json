@@ -66,6 +66,10 @@
         {
           "name": "Life Seq",
           "artifact": "Life-Seq-MPC"
+        },
+        {
+          "name": "Tracker Seq",
+          "artifact": "Tracker-Seq-MPC"
         }
       ]
     },
