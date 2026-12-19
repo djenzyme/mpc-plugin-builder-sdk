@@ -85,7 +85,7 @@
     },
     {
       "id": "elektron",
-      "title": "Elektron Bridge",
+      "title": "Elektron Edit",
       "plugins": [
         {
           "name": "Digi Host",
