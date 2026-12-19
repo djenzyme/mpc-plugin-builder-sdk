@@ -1,0 +1,1057 @@
+name: Build Tracker Seq Test
+
+# One-file setup: writes the whole Tracker Seq Test project into plugins/Tracker Seq Test/ on the build server, then
+# builds and validates it. Test plugin: delete this file to remove it.
+on:
+  push:
+    paths:
+      - ".github/workflows/build-tracker-seq-test.yml"
+  workflow_dispatch:   # lets you press "Run workflow" from the Actions tab
+  workflow_call:       # lets "Release plugin sets" (release-sets.yml) build this plugin
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unpack the SDK if the repo holds it as a zip
+        shell: python
+        run: |
+          import os, shutil, sys, zipfile
+          if os.path.isfile("tools/build.py"):
+              print("SDK is unpacked in the repo")
+              sys.exit(0)
+          for d, subdirs, names in os.walk('.'):
+              subdirs[:] = [s for s in subdirs if s != '.git']
+              for n in names:
+                  if not n.lower().endswith('.zip'):
+                      continue
+                  with zipfile.ZipFile(os.path.join(d, n)) as z:
+                      hit = [m for m in z.namelist() if m.endswith('tools/build.py') and '__MACOSX' not in m]
+                      if not hit:
+                          continue
+                      prefix = hit[0][:-len('tools/build.py')]
+                      z.extractall('_sdk')
+                  src = os.path.join('_sdk', prefix)
+                  for item in os.listdir(src):
+                      if not os.path.exists(item):
+                          shutil.move(os.path.join(src, item), item)
+                  print('SDK unpacked from', os.path.join(d, n))
+                  sys.exit(0)
+          sys.exit("No SDK found: put the MPC SDK (unpacked, or its zip) in the repo.")
+      - name: Write plugin files
+        run: |
+          set -e
+          mkdir -p "plugins/Tracker Seq Test/src"
+          cd "plugins/Tracker Seq Test"
+          cat > "plugin.json" <<'TSTEOF'
+          {
+            "name": "Tracker Seq Test",
+            "manufacturer": "gltchsqnz",
+            "version": "1.0.0",
+            "format": "vst2",
+            "kind": "instrument",
+            "uid": "GTsT",
+            "numInputs": 0,
+            "numOutputs": 2,
+            "category": "Utility",
+            "file32": "VST/tracker-seq-test-arm32.so",
+            "file64": "VST/tracker-seq-test-arm64.so",
+            "description": "Test plugin for Tracker Seq: measures MIDI timing out of and into MPC tracks, tries a tracker grid on the screen and reads a USB computer keyboard. Makes no sound.",
+            "author": "gltchsqnz",
+            "url": "",
+            "license": "MIT"
+          }
+          TSTEOF
+          cat > "ui.json" <<'TSTEOF'
+          {
+           "kit": "cyan",
+           "qlinkGroups": "rows",
+           "pages": [
+            {
+             "name": "TIMING",
+             "controls": [
+              {
+               "param": "Run",
+               "widget": "switch"
+              },
+              {
+               "param": "Speed",
+               "widget": "knob",
+               "overlay": "menu"
+              },
+              {
+               "param": "Tracks",
+               "widget": "knob"
+              },
+              {
+               "param": "Note",
+               "widget": "knob"
+              },
+              {
+               "param": "Clock",
+               "widget": "switch"
+              },
+              {
+               "param": "Priority",
+               "widget": "switch"
+              },
+              {
+               "param": "Clear Stats",
+               "widget": "switch"
+              },
+              {
+               "param": "Prio State"
+              },
+              {
+               "param": "MIDI Port"
+              },
+              {
+               "param": "Send Avg"
+              },
+              {
+               "param": "Send Max"
+              },
+              {
+               "param": "Dropped"
+              },
+              {
+               "param": "Notes In"
+              },
+              {
+               "param": "Arrive Avg"
+              },
+              {
+               "param": "Arrive Max"
+              },
+              "empty"
+             ]
+            },
+            {
+             "name": "SCREEN",
+             "controls": [
+              {
+               "param": "Follow",
+               "widget": "switch"
+              },
+              {
+               "param": "Redraw",
+               "widget": "switch"
+              },
+              {
+               "param": "Cells / s"
+              },
+              {
+               "param": "Cursor"
+              }
+             ]
+            },
+            {
+             "name": "KEYS",
+             "controls": [
+              {
+               "param": "Keyboard",
+               "widget": "switch"
+              },
+              {
+               "param": "Exclusive",
+               "widget": "switch"
+              },
+              "empty",
+              "empty",
+              {
+               "param": "Device"
+              },
+              {
+               "param": "Last Key"
+              },
+              {
+               "param": "Key Count"
+              },
+              "empty"
+             ]
+            }
+           ]
+          }
+          TSTEOF
+          cat > "README.md" <<'TSTEOF'
+          # Tracker Seq Test
+
+          A probe for the planned Tracker Seq. Makes no sound. Delete its folder when the tests are done. Needs MPC OS 3.10.1
+          or later with External plugins enabled (Preferences > Enhancements (Beta)).
+
+          ## 1. MIDI timing (TIMING page)
+          1. Add the plugin to track 1 and set Run to **Always**. MIDI Port should read Ready.
+          2. Add a second copy on track 2. Leave its Run on **Stop**. Set track 2's MIDI input to "Tracker Seq Test: MIDI Out",
+             all channels, with monitoring on.
+          3. On track 2 read Notes In, **Arrive Avg** and **Arrive Max** (how far each gap between notes is from the right one).
+             Track 1 shows Send Avg / Max (how late each note leaves the plugin).
+          4. Try Speed 1/64, 1/128 and 1/256, Clock Raw / Smooth and Priority Normal / High. Press Clear Stats on both copies
+             after each change and wait about 20 seconds.
+          5. Put instruments on tracks 3-8, one MIDI channel each, and check they keep playing when not selected.
+
+          ## 2. Screen (GRID and SCREEN pages)
+          Set Run to Always and open GRID. Follow Flip changes the page every 16 rows; Scroll moves every row. Tap cells: does the
+          yellow box follow your finger? Cells / s shows how much is being redrawn.
+
+          ## 3. USB keyboard (KEYS page)
+          Plug in a USB computer keyboard and turn Keyboard on. Device shows its name, Last Key the key pressed. The Z and Q rows
+          play notes on channel 1. Exclusive keeps the keys from the MPC; turn it off again when done. Keys are not stored.
+
+          CPU expectation: low; GRID in Scroll is the heaviest screen test. Not implemented: any sequencing.
+          TSTEOF
+          cat > ".gitignore" <<'TSTEOF'
+          build/
+          skins/
+          TSTEOF
+          cat > "make_test_skin.py" <<'TSTEOF'
+          #!/usr/bin/env python3
+          """Tracker Seq Test: the SDK's generated pages plus a GRID page (F4) with a live tracker pattern.
+          Needs build/params.json (native build). Writes skins/, which build.py copies. Standard library only."""
+          import os, struct, sys, zlib
+
+          HERE = os.path.dirname(os.path.abspath(__file__))
+          SDK = os.path.dirname(os.path.dirname(HERE))
+          sys.path.insert(0, os.path.join(SDK, "tools"))
+          import gen_ui as G  # noqa: E402
+
+          OUT = os.path.join(HERE, "skins")
+          X, TOP, HDR, RH, TW = 26, 26, 46, 33, 128          # panel corner, header height, row pitch, track width
+          CX = X + 48                                        # first track
+
+
+          def compact(v, indent=0):
+              """gen_ui.dump_json without whitespace: the file is large (Seq FX does the same)."""
+              if isinstance(v, (G.Obj, dict)):
+                  return "{" + ",".join(G.json.dumps(str(k)) + ":" + compact(x) for k, x in (v if isinstance(v, G.Obj) else v.items())) + "}"
+              if isinstance(v, (list, tuple)):
+                  return "[" + ",".join(compact(x) for x in v) + "]"
+              return G.json.dumps(v, ensure_ascii=False)
+
+
+          def png(name, w, h, at):
+              rows = b"".join(b"\0" + b"".join(bytes(at(x, y)) for x in range(w)) for y in range(h))
+              def chunk(t, d):
+                  return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+              with open(os.path.join(OUT, name), "wb") as f:
+                  f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                          + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+          def background(x, y):
+              px, py = x - X, y - TOP
+              if not (0 <= px < 1076 and 0 <= py < 576):
+                  return (70, 74, 80, 255)
+              r = (py - HDR) // RH
+              if py >= HDR and r < 16 and (x - CX) % TW == TW - 4 and x > CX:
+                  return (52, 58, 70, 255)
+              return (33, 38, 48, 255) if py >= HDR and r < 16 and r % 4 == 0 else (21, 24, 30, 255)
+
+
+          def edge(x, y):
+              return (255, 186, 40, 255) if x < 2 or x > 123 or y < 2 or y > RH - 3 else (0, 0, 0, 0)
+
+
+          def label(name, kind, bounds, handle, size, text=None):
+              return G.entry(name, "Label", G.label_data(kind, "fff0f5ff", size, "left verticallyCentred", text),
+                             "%d %d %d %d" % bounds, "No", "Show", "Always", remap=[("Data", handle)])
+
+
+          def image(name, pic, bounds, gate=None):
+              return G.entry(name, "Image", G.obj(("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", pic)),
+                             "%d %d %d %d" % bounds, "No", "Show", "Always", remap=[("Data", "Parameter 0")],
+                             invalidating=[gate] if gate else None)
+
+
+          def main():
+              params = G.ParamTable(G.load_params(os.path.join(HERE, "build", "params.json")))
+              index = {p.name: p.index for p in params.params}
+              h = lambda n: "Parameter %d" % index[n]
+              build_tui, build_qlinks = G.build_tui, G.build_qlinks
+              e = []
+              for r in range(16):
+                  y = TOP + HDR + r * RH
+                  e.append(image("play %d" % r, "ts_play.png", (X + 4, y, 1068, RH - 1), "IndexedEnabling/%d/17/%s" % (r + 1, h("Play Row"))))
+              for t in range(8):
+                  e.append(label("head %d" % t, "Text", (CX + t * TW + 4, TOP + 8, 100, 30), "Parameter 0", 24.0, "TRACK %d" % (t + 1)))
+              for r in range(16):
+                  y = TOP + HDR + r * RH
+                  for t in range(8):
+                      x = CX + t * TW
+                      for c, (dx, w) in enumerate(((3, 42), (44, 38), (84, 42))):
+                          e.append(label("c%d_%d_%d" % (r, t, c), "Value", (x + dx, y, w, RH - 1), h("R%02d T%d %s" % (r, t + 1, "NVF"[c])), 20.0))
+              for i in range(128):
+                  box = (CX + (i % 8) * TW - 2, TOP + HDR + (i // 8) * RH - 1, 126, RH + 1)
+                  e.append(image("cur %d" % i, "ts_cursor.png", box, "IndexedEnabling/%d/128/%s" % (i, h("Cursor"))))
+              for i in range(128):
+                  box = (CX + (i % 8) * TW - 2, TOP + HDR + (i // 8) * RH, 126, RH)
+                  e.append(G.entry("tap %d" % i, "Button", G.button_data("ts_hit.png", "ts_hit.png", i, 128), "%d %d %d %d" % box,
+                                   "No", "Show", "Always", remap=[("Data", h("Cursor"))]))
+              for k, n in enumerate(("Cells / s", "Cursor")):
+                  e.append(label(n + " name", "Name", (1126, 30 + k * 80, 128, 30), h(n), 22.0))
+                  e.append(label(n + " value", "Value", (1126, 60 + k * 80, 128, 34), h(n), 24.0))
+
+              def tui(*a, **kw):
+                  t = build_tui(*a, **kw)
+                  page = dict(t)["pageData"]
+                  dict(page)["tabs"].append(G.obj(("version", 1), ("tabName", "GRID"), ("fnKeyIndex", 3), ("fnKeySubIndex", 0),
+                      ("componentDefinition", G.component_definition([], e, "ff464a50", bg_image="ts_bg.png")), ("qlinkBoundsData", [])))
+                  return t
+
+              def qlinks(*a, **kw):
+                  q = build_qlinks(*a, **kw)
+                  dict(dict(q)["Screen Mode Q-Links"])["map"].append(G.obj(("Tab", 4), ("SubTab", 1), ("Bank Direction", "RowTopDown"),
+                      ("Q-Links", G.Obj(("Q-Link %d" % n, -1) for n in range(1, 17)))))
+                  return q
+
+              G.build_tui, G.build_qlinks, G.dump_json = tui, qlinks, compact
+              os.makedirs(OUT, exist_ok=True)
+              G.generate(os.path.join(HERE, "build", "params.json"), os.path.join(HERE, "ui.json"), OUT,
+                         kit_cache=os.path.join(HERE, "build"))
+              png("ts_bg.png", 1280, 628, background)
+              png("ts_play.png", 1068, RH - 1, lambda x, y: (29, 95, 214, 255))
+              png("ts_cursor.png", 126, RH + 1, edge)
+              png("ts_hit.png", 8, 8, lambda x, y: (255, 255, 255, 3))          # nearly clear, so taps still land
+
+
+          main()
+          TSTEOF
+          cat > "src/TrackerSeqTest.cpp" <<'TSTEOF'
+          // Tracker Seq Test - a probe for the planned Tracker Seq (gltchsqnz, MIT licence). Silent instrument.
+          //
+          // 1. MIDI timing: sends steady notes on channels 1-8 through its own ALSA port ("Tracker Seq Test: MIDI Out") and
+          //    measures how late each one leaves. EVERY copy also measures the notes its own track receives, so a second copy
+          //    on a track fed by that port shows the timing a real instrument would get (Arrive Avg / Max).
+          // 2. Screen: the GRID page has 128 tracker cells of three text columns, a playhead row and a tap cursor.
+          // 3. USB keyboard: reads a computer keyboard straight from Linux; Z and Q rows play notes on channel 1.
+          //
+          // Never rename or reorder parameters once used in a project. 0 Note is harmless (the host nudges it on load).
+          #include "mpc_plugin.h"
+          #include "AlsaMidiOut.h"
+          #include "UsbKeys.h"
+          #include <cmath>
+
+          using namespace mpc;
+
+          namespace {
+          enum { kNote, kRun, kSpeed, kTracks, kClock, kPriority, kClear, kPort, kPrioState, kSendAvg, kSendMax, kDropped,
+                 kNotesIn, kArrAvg, kArrMax, kFollow, kRedraw, kCursor, kRow, kRate, kKeyboard, kExclusive, kDevice, kLastKey,
+                 kKeyCount, kCells };
+          constexpr int kNumCells = 16 * 8 * 3;
+          const double kSpeedPpq[] = {0.25, 0.125, 0.0625, 0.03125, 0.015625};
+          std::atomic<float> gExpected{0.0f};          // samples between notes, shared by every copy in the MPC process
+
+          const char* const kFx[] = {".", "50%", "33%", "1:2", "3:4", "PRE", "!PRE", "NEI", "1ST", "FILL", "R2", "R4", "R8", "D03", "D06", "D12"};
+
+          unsigned hash(unsigned x) { x ^= x >> 16; x *= 0x45d9f3bu; x ^= x >> 16; x *= 0x45d9f3bu; return x ^ (x >> 16); }
+
+          std::string noteName(int n)
+          {
+              static const char* const names[] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
+              return std::string(names[n % 12]) + std::to_string(n / 12 - 1);
+          }
+
+          // The demo pattern: 64 rows x 8 tracks; returns the code of one text column (0 = empty).
+          int cellCode(int row, int track, int col)
+          {
+              const unsigned h = hash((unsigned)(row * 8 + track + 1));
+              static const int every[] = {4, 8, 2, 5, 3, 3, 8, 16};
+              if (row % every[track] != 0 && h % 7 != 0) return 0;
+              if (col == 0) return 2 + 36 + track * 5 + (int)(h >> 8) % 7;
+              if (col == 1) return 2 + 60 + (int)(h >> 12) % 67;
+              return (h >> 20) % 3 ? 0 : 1 + (int)(h >> 24) % 15;
+          }
+
+          Param reading(Param p) { p.automatable = false; return p; }
+          } // namespace
+
+          class TrackerSeqTest : public Plugin
+          {
+          public:
+              TrackerSeqTest() : Plugin(makeInfo())
+              {
+                  addParam(intParam("note", "Note", 24, 96, 60));
+                  addParam(choiceParam("run", "Run", {"Stop", "Always", "With MPC"}, 0));
+                  addParam(choiceParam("speed", "Speed", {"1/16", "1/32", "1/64", "1/128", "1/256"}, 2));
+                  addParam(intParam("tracks", "Tracks", 1, 8, 8));
+                  addParam(choiceParam("clock", "Clock", {"Raw", "Smooth"}, 1));
+                  addParam(choiceParam("priority", "Priority", {"Normal", "High"}, 0));
+                  addParam(boolParam("clear", "Clear Stats", false));
+                  addParam(reading(intParam("port", "MIDI Port", 0, 4, 0)));
+                  addParam(reading(intParam("prio_state", "Prio State", 0, 2, 0)));
+                  addParam(reading(floatParam("send_avg", "Send Avg", 0, 100, 0, "ms", 2)));
+                  addParam(reading(floatParam("send_max", "Send Max", 0, 100, 0, "ms", 2)));
+                  addParam(reading(intParam("dropped", "Dropped", 0, 999, 0)));
+                  addParam(reading(intParam("notes_in", "Notes In", 0, 9999, 0)));
+                  addParam(reading(floatParam("arr_avg", "Arrive Avg", 0, 100, 0, "ms", 2)));
+                  addParam(reading(floatParam("arr_max", "Arrive Max", 0, 100, 0, "ms", 2)));
+                  addParam(choiceParam("follow", "Follow", {"Off", "Flip", "Scroll"}, 1));
+                  addParam(choiceParam("redraw", "Redraw", {"Slow", "Medium", "Fast"}, 1));
+                  addParam(reading(intParam("cursor", "Cursor", 0, 127, 0)));
+                  addParam(reading(intParam("row", "Play Row", 0, 16, 0)));
+                  addParam(reading(intParam("rate", "Cells / s", 0, 9999, 0)));
+                  addParam(boolParam("keyboard", "Keyboard", false));
+                  addParam(boolParam("exclusive", "Exclusive", false));
+                  addParam(reading(intParam("device", "Device", 0, 99, 0)));
+                  addParam(reading(intParam("last_key", "Last Key", 0, 255, 0)));
+                  addParam(reading(intParam("key_count", "Key Count", 0, 999, 0)));
+                  for (int r = 0; r < 16; ++r)
+                      for (int t = 0; t < 8; ++t)
+                          for (int c = 0; c < 3; ++c)
+                          {
+                              char id[24], name[24];
+                              std::snprintf(id, sizeof(id), "c%02d_%d_%d", r, t, c);
+                              std::snprintf(name, sizeof(name), "R%02d T%d %c", r, t + 1, "NVF"[c]);
+                              addParam(reading(intParam(id, name, 0, 129, 0)));
+                          }
+                  for (bool& k : keyOn_) k = false;
+              }
+
+              static PluginInfo makeInfo()
+              {
+                  PluginInfo i;
+                  i.name = "Tracker Seq Test"; i.vendor = "gltchsqnz"; i.uniqueId = MPC_FOURCC('G', 'T', 's', 'T');
+                  i.version = 1000; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
+                  return i;
+              }
+
+              void prepare(double sr, int) override { sr_ = sr; midi_.start(); keys_.start(); reset(); }
+              void reset() override { quiet_ = (int)(sr_ * 0.3); lastK_ = -1; estNs_ = 0; clearSeen_ = get(kClear) > 0.5f; clearArrivals(); }
+
+              void process(ProcessContext& ctx) override
+              {
+                  const int n = ctx.numFrames;
+                  const double perSample = 1.0e9 / ctx.sampleRate;
+
+                  // When this block plays: the callback time, either as it comes or smoothed against scheduling wobble.
+                  const uint64_t now = tst::monoNs();
+                  if (estNs_ == 0) estNs_ = (double)now;
+                  const double err = (double)now - estNs_;
+                  if (std::fabs(err) > 2.0e7) estNs_ = (double)now; else estNs_ += err * 0.01;
+                  blockNs_ = (get(kClock) > 0.5f ? estNs_ : (double)now) + n * perSample;
+                  estNs_ += n * perSample;
+
+                  const int run = (int)std::lround(get(kRun));
+                  if (run != 0) midi_.enable(true);                       // the port appears on first use and then stays
+                  midi_.setHighPriority(get(kPriority) > 0.5f);
+                  keys_.want(get(kKeyboard) > 0.5f, get(kExclusive) > 0.5f);
+
+                  const bool clear = get(kClear) > 0.5f;
+                  if (clear != clearSeen_) { clearSeen_ = clear; midi_.clearStats(); clearArrivals(); dropped_ = 0; }
+
+                  receive(ctx);
+                  sequence(ctx, run, perSample);
+                  playKeys();
+
+                  clock_ += n;
+                  if (quiet_ > 0) { quiet_ -= n; return; }
+                  tick_ += n;
+                  while (tick_ >= 256) { tick_ -= 256; refresh(); }
+              }
+
+              bool formatValue(int i, float v, std::string& out) override
+              {
+                  const int k = (int)std::lround(v);
+                  if (i >= kCells)
+                  {
+                      const int col = (i - kCells) % 3;
+                      if (k <= 0) out = ".";
+                      else if (col == 0) out = k == 1 ? "OFF" : noteName(k - 2);
+                      else if (col == 1) out = std::to_string(k - 2 < 0 ? 0 : k - 2);
+                      else out = kFx[k % 16];
+                      return true;
+                  }
+                  switch (i)
+                  {
+                      case kNote: out = noteName(k); return true;
+                      case kPort: { static const char* const s[] = {"Set Run first", "Opening", "Ready", "No ALSA", "Failed"}; out = s[k < 0 || k > 4 ? 0 : k]; return true; }
+                      case kPrioState: out = k == 1 ? "High OK" : k == 2 ? "Refused" : "Normal"; return true;
+                      case kCursor: { char b[24]; std::snprintf(b, sizeof(b), "T%d row %02d", k % 8 + 1, k / 8); out = b; return true; }
+                      case kRow: out = k ? std::to_string(k - 1) : "-"; return true;
+                      case kDevice: out = keys_.text(); return true;
+                      case kLastKey: out = keyName(k); return true;
+                      default: return false;
+                  }
+              }
+
+          private:
+              void push(double sample, int ch, int status, int d1, int d2, double perSample)
+              {
+                  if (!midi_.push((uint64_t)(blockNs_ + sample * perSample), (uint8_t)(status | ch), (uint8_t)d1, (uint8_t)d2)
+                      && dropped_ < 999) ++dropped_;
+              }
+
+              void allOff(double at, double perSample)
+              {
+                  for (int t = 0; t < sounding_; ++t) push(at, t, 0x80, soundNote_, 0, perSample);
+                  sounding_ = 0;
+              }
+
+              void sequence(const ProcessContext& ctx, int run, double perSample)
+              {
+                  const int n = ctx.numFrames;
+                  const double bpm = ctx.transport.tempoValid && ctx.transport.bpm > 1.0 ? ctx.transport.bpm : 120.0;
+                  const double ppqPer = bpm / 60.0 / ctx.sampleRate;
+                  const bool on = run == 1 || (run == 2 && ctx.transport.playing && ctx.transport.ppqValid);
+                  if (!on) { if (sounding_) allOff(0, perSample); lastK_ = -1; freePpq_ = 0.0; playRow_ = -1; return; }
+                  const double start = run == 1 ? freePpq_ : ctx.transport.ppqPos;
+                  freePpq_ += n * ppqPer;
+
+                  const double step = kSpeedPpq[(int)std::lround(get(kSpeed))];
+                  gExpected.store((float)(step / ppqPer), std::memory_order_relaxed);
+                  if (step != lastStep_ || start < lastStart_) lastK_ = -1;             // speed change, loop or locate
+                  lastStep_ = step; lastStart_ = start;
+                  long long k = (long long)std::ceil(start / step - 1.0e-6);
+                  if (lastK_ >= 0 && k <= lastK_) k = lastK_ + 1;
+                  for (;;)
+                  {
+                      const double at = std::max(0.0, (k * step - start) / ppqPer);
+                      const bool hit = at < n;
+                      if (sounding_ && offAt_ < clock_ + n && (!hit || offAt_ <= clock_ + at)) allOff(std::max(0.0, offAt_ - clock_), perSample);
+                      if (!hit) break;
+                      if (sounding_) allOff(at, perSample);
+                      sounding_ = (int)std::lround(get(kTracks));
+                      soundNote_ = (int)std::lround(get(kNote));
+                      for (int t = 0; t < sounding_; ++t) push(at, t, 0x90, soundNote_, 100, perSample);
+                      offAt_ = clock_ + at + 0.5 * step / ppqPer;
+                      lastK_ = k++;
+                  }
+                  playRow_ = (int)((long long)std::floor(start / 0.25 + 1.0e-6) & 63);
+              }
+
+              // Notes this copy's track receives: how far is each gap from the gap that was sent?
+              void receive(const ProcessContext& ctx)
+              {
+                  const float want = gExpected.load(std::memory_order_relaxed);
+                  for (int i = 0; i < ctx.numMidiEvents; ++i)
+                  {
+                      const MidiEvent& e = ctx.midi[i];
+                      if (!e.isNoteOn()) continue;
+                      const double at = clock_ + e.sampleOffset;
+                      const int ch = e.data[0] & 15;
+                      notesIn_ = (notesIn_ + 1) % 10000;
+                      const double gap = at - lastIn_[ch];
+                      if (lastIn_[ch] >= 0 && want > 0 && gap < want * 0.4) continue;      // channels merged by the track: one hit
+                      if (lastIn_[ch] >= 0 && want > 0 && gap < want * 1.75 && want == lastWant_)
+                      {
+                          const double ms = std::fabs(gap - want) * 1000.0 / ctx.sampleRate;
+                          arrSum_ += ms; ++arrCount_;
+                          if (ms > arrMax_) arrMax_ = ms;
+                      }
+                      lastIn_[ch] = at;
+                  }
+                  if (want != lastWant_) { lastWant_ = want; clearArrivals(); }
+              }
+              void clearArrivals() { arrSum_ = arrMax_ = 0; arrCount_ = 0; notesIn_ = 0; for (double& d : lastIn_) d = -1.0; }
+
+              static int keyNote(int code)
+              {
+                  // Linux key codes, tracker layout: Z row = lower octave with S D G H J as sharps, Q row = upper.
+                  static const int lo[] = {44, 31, 45, 32, 46, 47, 34, 48, 35, 49, 36, 50};
+                  static const int hi[] = {16, 3, 17, 4, 18, 19, 6, 20, 7, 21, 8, 22, 23, 10, 24, 11, 25};
+                  for (int i = 0; i < 12; ++i) if (lo[i] == code) return 48 + i;
+                  for (int i = 0; i < 17; ++i) if (hi[i] == code) return 60 + i;
+                  return -1;
+              }
+              static std::string keyName(int k)
+              {
+                  static const char* const rows[] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
+                  static const int first[] = {2, 16, 30, 44};
+                  if (k <= 0) return "-";
+                  for (int r = 0; r < 4; ++r)
+                      if (k >= first[r] && k < first[r] + (int)std::strlen(rows[r])) return std::string(1, rows[r][k - first[r]]);
+                  switch (k) { case 1: return "Esc"; case 14: return "Backspace"; case 15: return "Tab"; case 28: return "Enter"; case 29: return "Ctrl";
+                      case 42: case 54: return "Shift"; case 57: return "Space"; case 103: return "Up"; case 105: return "Left"; case 106: return "Right";
+                      case 108: return "Down"; case 111: return "Delete"; default: return "Key " + std::to_string(k); }
+              }
+              void playKeys()
+              {
+                  for (int k = keys_.pop(); k != 0; k = keys_.pop())
+                  {
+                      const int code = k < 0 ? -k : k, note = keyNote(code);
+                      if (note < 0 || code > 255) continue;
+                      if (k > 0) { midi_.enable(true); push(0, 0, 0x90, note, 100, 0); keyOn_[code] = true; }
+                      else if (keyOn_[code]) { push(0, 0, 0x80, note, 0, 0); keyOn_[code] = false; }
+                  }
+              }
+
+              bool report(int i, float plain)
+              {
+                  const float before = getNormalised(i);
+                  set(i, plain);
+                  if (getNormalised(i) == before) return false;
+                  notifyHostParameterChanged(i);
+                  return true;
+              }
+
+              // Every 256 samples: cells that changed (a limited number), and the readings ten times a second.
+              void refresh()
+              {
+                  const int follow = (int)std::lround(get(kFollow)), row = playRow_;
+                  int top = 0;
+                  if (row >= 0 && follow == 1) top = row & ~15;
+                  if (row >= 0 && follow == 2) top = (row - 7) & 63;
+                  const int mark = row >= 0 && ((row - top) & 63) < 16 ? ((row - top) & 63) + 1 : 0;
+                  report(kRow, (float)mark);
+                  static const int budget[] = {8, 16, 32};
+                  int left = budget[(int)std::lround(get(kRedraw))];
+                  for (int i = 0; i < kNumCells && left > 0; ++i)
+                  {
+                      const int c = scan_;
+                      scan_ = (scan_ + 1) % kNumCells;
+                      if (report(kCells + c, (float)cellCode((top + c / 24) & 63, c / 3 % 8, c % 3))) { --left; ++sent_; }
+                  }
+                  if (++slow_ < (int)(sr_ / 2560.0)) return;
+                  slow_ = 0;
+                  report(kPort, (float)midi_.state());
+                  report(kPrioState, (float)midi_.priorityState());
+                  report(kSendAvg, std::min(100.0f, midi_.lateAvgMs()));
+                  report(kSendMax, std::min(100.0f, midi_.lateMaxMs()));
+                  report(kDropped, (float)dropped_);
+                  report(kNotesIn, (float)notesIn_);
+                  report(kArrAvg, (float)std::min(100.0, arrCount_ ? arrSum_ / arrCount_ : 0.0));
+                  report(kArrMax, (float)std::min(100.0, arrMax_));
+                  report(kDevice, (float)keys_.version());
+                  report(kLastKey, (float)keys_.lastKey());
+                  report(kKeyCount, (float)keys_.count());
+                  if (++second_ >= 10) { second_ = 0; report(kRate, (float)std::min(9999, sent_)); sent_ = 0; }
+              }
+
+              tst::AlsaMidiOut midi_;
+              tst::UsbKeys keys_;
+              double sr_ = 44100.0, estNs_ = 0, blockNs_ = 0, clock_ = 0, freePpq_ = 0, offAt_ = 0, lastStep_ = 0, lastStart_ = 0;
+              long long lastK_ = -1;
+              int sounding_ = 0, soundNote_ = 60, dropped_ = 0, playRow_ = -1;
+              double lastIn_[16], arrSum_ = 0, arrMax_ = 0;
+              float lastWant_ = 0;
+              int arrCount_ = 0, notesIn_ = 0;
+              int quiet_ = 0, tick_ = 0, scan_ = 0, slow_ = 0, second_ = 0, sent_ = 0;
+              bool clearSeen_ = false, keyOn_[256];
+          };
+
+          MPC_PLUGIN_ENTRY(TrackerSeqTest)
+          TSTEOF
+          cat > "src/AlsaMidiOut.h" <<'TSTEOF'
+          // AlsaMidiOut - MIDI output for an MPC plugin through its own ALSA sequencer port (gltchsqnz, MIT licence; from Arp Seq 1.1.5)
+          //
+          // The MPC host throws away a plugin's VST MIDI output, but the MPC runs on Linux and lists ALSA sequencer
+          // clients as MIDI inputs. So the plugin opens its own sequencer client ("Tracker Seq Test"), creates one output port
+          // ("MIDI Out", readable + subscribable, generic MIDI application port) and sends events to its subscribers.
+          // On the MPC, pick that port as the MIDI input of a track. (The same route as the gltchsqnz Acid and
+          // Euclid plugins: snd_seq_open("default", OUTPUT), snd_seq_set_client_name, snd_seq_create_simple_port
+          // with caps READ | SUBS_READ and type MIDI_GENERIC | APPLICATION, events sent direct to subscribers.)
+          //
+          // libasound is loaded with dlopen when MIDI is first switched on, so the plugin does not depend on it:
+          // without it (or on a desktop host) the state just reads "No ALSA".
+          // Threads: the audio thread only pushes events into a lock-free ring (time-stamped with CLOCK_MONOTONIC);
+          // a sender thread owns the ALSA handle, opens it, and sends each event when its time comes.
+          // 1.1.2 (Arp Seq): the sender thread no longer polls every millisecond. With nothing queued it sleeps on a futex
+          // until push() / enable() / stop() wakes it; with an event queued it sleeps until that event is due.
+
+          #pragma once
+          #include <atomic>
+          #include <cstdint>
+          #include <cstring>
+          #include <cstdio>
+          #include <thread>
+          #include <pthread.h>
+          #include <sched.h>
+          #include <dlfcn.h>
+          #include <time.h>
+          #include <unistd.h>
+          #include <sys/syscall.h>
+          #if defined(__linux__) && defined(SYS_futex)
+          #include <linux/futex.h>
+          #define TST_FUTEX 1
+          #endif
+
+          namespace tst {
+
+          inline uint64_t monoNs()
+          {
+              timespec ts;
+              clock_gettime(CLOCK_MONOTONIC, &ts);
+              return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+          }
+
+          class AlsaMidiOut
+          {
+          public:
+              enum State { kOff = 0, kOpening, kReady, kNoAlsa, kFailed };
+
+              ~AlsaMidiOut() { stop(); }
+
+              // UI thread (prepare): start the sender thread once. Nothing is opened until enable(true).
+              void start()
+              {
+                  if (thread_.joinable()) return;
+                  running_.store(true);
+                  thread_ = std::thread([this] { main(); });
+              }
+              void stop()
+              {
+                  running_.store(false);
+                  wake(true);
+                  if (thread_.joinable()) thread_.join();
+              }
+
+              void enable(bool on)
+              {
+                  wanted_.store(on, std::memory_order_relaxed);
+                  wake(false);
+              }
+              // Test plugin: sender thread priority and lateness (microseconds between due time and sent).
+              void setHighPriority(bool on) { high_.store(on, std::memory_order_relaxed); }
+              int priorityState() const { return prio_.load(std::memory_order_relaxed); }       // 0 normal, 1 high, 2 refused
+              void clearStats() { lateSum_.store(0); lateCount_.store(0); lateMax_.store(0); }
+              float lateAvgMs() const { const uint32_t n = lateCount_.load(); return n ? (float)((double)lateSum_.load() / n / 1000.0) : 0.0f; }
+              float lateMaxMs() const { return (float)lateMax_.load() / 1000.0f; }
+              State state() const { return (State)state_.load(std::memory_order_relaxed); }
+
+              // Audio thread: queue a 3-byte channel message to be sent at dueNs. Returns false if the ring is full.
+              bool push(uint64_t dueNs, uint8_t status, uint8_t d1, uint8_t d2)
+              {
+                  const uint32_t w = write_.load(std::memory_order_relaxed);
+                  if (w - read_.load(std::memory_order_acquire) >= kRing) return false;
+                  Ev& e = ring_[w % kRing];
+                  e.due = dueNs; e.status = status; e.d1 = d1; e.d2 = d2;
+                  write_.store(w + 1, std::memory_order_release);
+                  wake(false);                                               // a syscall only if the sender is asleep
+                  return true;
+              }
+
+          private:
+              struct Ev { uint64_t due; uint8_t status, d1, d2; };
+              static constexpr uint32_t kRing = 2048;
+
+              // Wake the sender thread if it sleeps with nothing queued (always when forced).
+              void wake(bool force)
+              {
+                  std::atomic_thread_fence(std::memory_order_seq_cst);       // pairs with the fence in idleWait()
+                  if (!force && !sleeping_.load(std::memory_order_relaxed)) return;
+                  word_.fetch_add(1, std::memory_order_release);
+          #ifdef TST_FUTEX
+                  syscall(SYS_futex, reinterpret_cast<uint32_t*>(&word_), FUTEX_WAKE_PRIVATE, 1, nullptr, nullptr, 0);
+          #endif
+              }
+
+              bool needsOpen() const { return wanted_.load(std::memory_order_relaxed) && !seq_ && state_.load() == kOff; }
+
+              // Nothing queued: sleep until woken (no timeout, so no timespec ABI questions on 32-bit ARM).
+              void idleWait()
+              {
+          #ifdef TST_FUTEX
+                  const uint32_t w = word_.load(std::memory_order_acquire);
+                  sleeping_.store(true, std::memory_order_relaxed);
+                  std::atomic_thread_fence(std::memory_order_seq_cst);
+                  if (running_.load() && read_.load(std::memory_order_relaxed) == write_.load(std::memory_order_acquire)
+                      && !needsOpen())
+                      syscall(SYS_futex, reinterpret_cast<uint32_t*>(&word_), FUTEX_WAIT_PRIVATE, w, nullptr, nullptr, 0);
+                  sleeping_.store(false, std::memory_order_relaxed);
+          #else
+                  sleepNs(1000000);                                          // no futex: poll every millisecond as before
+          #endif
+              }
+
+              static void sleepNs(uint64_t ns)
+              {
+                  timespec ts{(time_t)(ns / 1000000000ull), (long)(ns % 1000000000ull)};
+                  nanosleep(&ts, nullptr);
+              }
+
+              // The parts of ALSA's snd_seq_event_t used here (28 bytes, alsa/seq_event.h).
+              struct SeqEvent
+              {
+                  uint8_t type, flags, tag, queue;
+                  uint32_t time[2];
+                  uint8_t srcClient, srcPort, dstClient, dstPort;
+                  uint8_t data[12];
+              };
+              static_assert(sizeof(SeqEvent) == 28, "snd_seq_event_t is 28 bytes");
+              enum { kNoteOn = 6, kNoteOff = 7, kController = 10, kQueueDirect = 253, kSubscribers = 254, kUnknown = 253 };
+
+              using OpenFn = int (*)(void**, const char*, int, int);
+              using NameFn = int (*)(void*, const char*);
+              using PortFn = int (*)(void*, const char*, unsigned, unsigned);
+              using SendFn = int (*)(void*, SeqEvent*);
+              using CloseFn = int (*)(void*);
+
+              bool open()
+              {
+                  state_.store(kOpening);
+                  lib_ = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
+                  if (!lib_) { state_.store(kNoAlsa); return false; }
+                  auto open = (OpenFn)dlsym(lib_, "snd_seq_open");
+                  auto name = (NameFn)dlsym(lib_, "snd_seq_set_client_name");
+                  auto port = (PortFn)dlsym(lib_, "snd_seq_create_simple_port");
+                  send_ = (SendFn)dlsym(lib_, "snd_seq_event_output_direct");
+                  close_ = (CloseFn)dlsym(lib_, "snd_seq_close");
+                  if (!open || !name || !port || !send_ || !close_) { state_.store(kNoAlsa); return false; }
+                  if (open(&seq_, "default", 1 /* SND_SEQ_OPEN_OUTPUT */, 0) < 0 || !seq_) { seq_ = nullptr; state_.store(kFailed); return false; }
+                  static std::atomic<int> instances{0};
+                  const int k = ++instances;
+                  char client[40];
+                  if (k == 1) std::snprintf(client, sizeof(client), "Tracker Seq Test");
+                  else std::snprintf(client, sizeof(client), "Tracker Seq Test %d", k);
+                  name(seq_, client);
+                  port_ = port(seq_, "MIDI Out", 0x01 | 0x20 /* CAP_READ | CAP_SUBS_READ */,
+                               0x02 | 0x100000 /* TYPE_MIDI_GENERIC | TYPE_APPLICATION */);
+                  if (port_ < 0) { close_(seq_); seq_ = nullptr; state_.store(kFailed); return false; }
+                  state_.store(kReady);
+                  return true;
+              }
+
+              void sendNow(const Ev& e)
+              {
+                  SeqEvent ev;
+                  std::memset(&ev, 0, sizeof(ev));
+                  const uint8_t hi = e.status & 0xF0, ch = e.status & 0x0F;
+                  if (hi == 0x90 && e.d2 > 0) ev.type = kNoteOn;
+                  else if (hi == 0x80 || hi == 0x90) ev.type = kNoteOff;
+                  else if (hi == 0xB0) ev.type = kController;
+                  else return;
+                  ev.queue = kQueueDirect;
+                  ev.srcPort = (uint8_t)port_;
+                  ev.dstClient = kSubscribers;
+                  ev.dstPort = kUnknown;
+                  if (ev.type == kController)
+                  {
+                      ev.data[0] = ch;
+                      const uint32_t param = e.d1, value = e.d2;
+                      std::memcpy(ev.data + 4, &param, 4);
+                      std::memcpy(ev.data + 8, &value, 4);
+                  }
+                  else
+                  {
+                      ev.data[0] = ch; ev.data[1] = e.d1; ev.data[2] = ev.type == kNoteOn ? e.d2 : 0;
+                  }
+                  send_(seq_, &ev);
+              }
+
+              void main()
+              {
+                  while (running_.load())
+                  {
+                      if (needsOpen()) open();
+                      applyPriority();
+                      uint64_t now = monoNs();
+                      uint32_t r = read_.load(std::memory_order_relaxed);
+                      uint64_t wait = 0;
+                      while (r != write_.load(std::memory_order_acquire))
+                      {
+                          const Ev& e = ring_[r % kRing];
+                          if (e.due > now + 30000ull) { wait = e.due - now; break; }                // not yet
+                          if (seq_)
+                          {
+                              sendNow(e);
+                              if ((e.status & 0xF0) == 0x90)                                         // how late did it go out?
+                              {
+                                  const uint64_t t = monoNs();
+                                  const uint32_t late = t > e.due ? (uint32_t)((t - e.due) / 1000ull) : 0;
+                                  lateSum_.fetch_add(late, std::memory_order_relaxed);
+                                  lateCount_.fetch_add(1, std::memory_order_relaxed);
+                                  if (late > lateMax_.load(std::memory_order_relaxed)) lateMax_.store(late, std::memory_order_relaxed);
+                              }
+                          }
+                          read_.store(++r, std::memory_order_release);
+                          now = monoNs();
+                      }
+                      if (wait) sleepNs(wait < 20000000ull ? wait : 20000000ull);   // until the next event is due
+                      else idleWait();
+                  }
+                  // send what is left (the note offs queued when the plugin closed), then close
+                  uint32_t r = read_.load();
+                  while (seq_ && r != write_.load()) { sendNow(ring_[r % kRing]); ++r; }
+                  read_.store(r);
+                  if (seq_) { close_(seq_); seq_ = nullptr; }
+                  if (lib_) { dlclose(lib_); lib_ = nullptr; }
+              }
+
+              void applyPriority()
+              {
+                  const bool h = high_.load(std::memory_order_relaxed);
+                  if (h == applied_) return;
+                  applied_ = h;
+                  sched_param sp{};
+                  sp.sched_priority = h ? 70 : 0;
+                  const int e = pthread_setschedparam(pthread_self(), h ? SCHED_FIFO : SCHED_OTHER, &sp);
+                  prio_.store(h ? (e == 0 ? 1 : 2) : 0, std::memory_order_relaxed);
+              }
+              std::atomic<bool> high_{false};
+              bool applied_ = false;
+              std::atomic<int> prio_{0};
+              std::atomic<uint64_t> lateSum_{0};
+              std::atomic<uint32_t> lateCount_{0}, lateMax_{0};
+
+              Ev ring_[kRing];
+              std::atomic<uint32_t> write_{0}, read_{0};
+              std::atomic<bool> running_{false}, wanted_{false}, sleeping_{false};
+              std::atomic<uint32_t> word_{0};                                // the futex word
+              static_assert(sizeof(std::atomic<uint32_t>) == 4, "futex word");
+              std::atomic<int> state_{kOff};
+              std::thread thread_;
+              void* lib_ = nullptr;
+              void* seq_ = nullptr;
+              int port_ = -1;
+              SendFn send_ = nullptr;
+              CloseFn close_ = nullptr;
+          };
+
+          } // namespace tst
+          TSTEOF
+          cat > "src/UsbKeys.h" <<'TSTEOF'
+          // UsbKeys - reads a USB computer keyboard from Linux input events (gltchsqnz, MIT licence). Test code.
+          // Own thread; nothing under /dev/input is opened until Keyboard is On. Only devices with letter keys, Space and
+          // Enter count as keyboards, so the MPC's own panel is left alone. Exclusive uses EVIOCGRAB and is always released
+          // when it is switched off, the keyboard is closed or the plugin goes away. Keys are never written to a file.
+          #pragma once
+          #include <atomic>
+          #include <cerrno>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstring>
+          #include <mutex>
+          #include <string>
+          #include <thread>
+          #include <fcntl.h>
+          #include <unistd.h>
+          #if defined(__linux__)
+          #include <linux/input.h>
+          #include <poll.h>
+          #include <sys/ioctl.h>
+          #endif
+
+          namespace tst {
+
+          class UsbKeys
+          {
+          public:
+              ~UsbKeys() { stop(); }
+              void start() { if (!thread_.joinable()) { running_ = true; thread_ = std::thread([this] { main(); }); } }
+              void stop() { running_ = false; if (thread_.joinable()) thread_.join(); }
+              void want(bool on, bool grab) { on_.store(on, std::memory_order_relaxed); grab_.store(grab, std::memory_order_relaxed); }
+              int version() const { return version_.load(std::memory_order_relaxed); }      // changes with the text
+              int lastKey() const { return last_.load(std::memory_order_relaxed); }
+              int count() const { return count_.load(std::memory_order_relaxed); }
+              std::string text() const { std::lock_guard<std::mutex> l(m_); return text_; }  // not for the audio thread
+              // Audio thread: next key, + for down and - for up; 0 = none.
+              int pop()
+              {
+                  const uint32_t r = r_.load(std::memory_order_relaxed);
+                  if (r == w_.load(std::memory_order_acquire)) return 0;
+                  const int k = q_[r % 64];
+                  r_.store(r + 1, std::memory_order_release);
+                  return k;
+              }
+
+          private:
+              void say(const std::string& t)
+              {
+                  std::lock_guard<std::mutex> l(m_);
+                  if (t == text_) return;
+                  text_ = t;
+                  version_.store(version_.load() % 99 + 1);
+              }
+              void push(int k)
+              {
+                  const uint32_t w = w_.load(std::memory_order_relaxed);
+                  if (w - r_.load(std::memory_order_acquire) >= 64) return;
+                  q_[w % 64] = k;
+                  w_.store(w + 1, std::memory_order_release);
+              }
+              void releaseHeld() { for (int k = 1; k < 256; ++k) if (held_[k]) { held_[k] = false; push(-k); } }
+
+              void main()
+              {
+          #if defined(__linux__)
+                  int fd = -1; bool grabbed = false; std::string name;
+                  auto shut = [&] { if (fd >= 0) { if (grabbed) ioctl(fd, EVIOCGRAB, 0); close(fd); } fd = -1; grabbed = false; releaseHeld(); };
+                  while (running_)
+                  {
+                      if (!on_) { shut(); say("Off"); usleep(100000); continue; }
+                      if (fd < 0)
+                      {
+                          fd = find(name);
+                          if (fd < 0) { for (int i = 0; i < 10 && running_ && on_; ++i) usleep(100000); continue; }
+                          say(name);
+                      }
+                      const bool g = grab_;
+                      if (g != grabbed)
+                      {
+                          if (ioctl(fd, EVIOCGRAB, g ? 1 : 0) == 0) { grabbed = g; say(g ? "Excl: " + name : name); }
+                          else if (g) { say("Excl refused"); usleep(200000); }
+                      }
+                      pollfd p{fd, POLLIN, 0};
+                      if (poll(&p, 1, 100) <= 0) continue;
+                      input_event ev[16];
+                      const ssize_t n = read(fd, ev, sizeof(ev));
+                      if (n <= 0) { if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue; shut(); say("Unplugged"); continue; }
+                      for (size_t i = 0; i < (size_t)n / sizeof(ev[0]); ++i)
+                      {
+                          if (ev[i].type != EV_KEY || ev[i].value > 1 || ev[i].code == 0 || ev[i].code > 255) continue;
+                          const int k = ev[i].code;
+                          held_[k] = ev[i].value == 1;
+                          push(ev[i].value ? k : -k);
+                          if (ev[i].value) { last_ = k; count_ = (count_ + 1) % 1000; }
+                      }
+                  }
+                  shut();
+          #else
+                  say("Linux only");
+          #endif
+              }
+
+          #if defined(__linux__)
+              int find(std::string& name)
+              {
+                  int seen = 0, err = 0;
+                  for (int i = 0; i < 32 && running_; ++i)
+                  {
+                      char path[32]; std::snprintf(path, sizeof(path), "/dev/input/event%d", i);
+                      const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+                      if (fd < 0) { if (errno != ENOENT) err = errno; continue; }
+                      ++seen;
+                      unsigned char bits[KEY_MAX / 8 + 1] = {};
+                      auto has = [&](int k) { return (bits[k / 8] >> (k % 8)) & 1; };
+                      if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) >= 0 && has(KEY_Q) && has(KEY_A) && has(KEY_Z) && has(KEY_SPACE) && has(KEY_ENTER))
+                      {
+                          char n[64] = {};
+                          if (ioctl(fd, EVIOCGNAME(sizeof(n) - 1), n) < 0) std::snprintf(n, sizeof(n), "Keyboard");
+                          name = std::string(n).substr(0, 18);
+                          return fd;
+                      }
+                      close(fd);
+                  }
+                  if (seen) say("No kbd, " + std::to_string(seen) + " devs");
+                  else if (err) say("Refused, err " + std::to_string(err));
+                  else say("No input devs");
+                  return -1;
+              }
+          #endif
+              std::thread thread_;
+              std::atomic<bool> running_{false}, on_{false}, grab_{false};
+              std::atomic<int> version_{0}, last_{0}, count_{0};
+              mutable std::mutex m_;
+              std::string text_ = "Off";
+              bool held_[256] = {};
+              int q_[64] = {};
+              std::atomic<uint32_t> w_{0}, r_{0};
+          };
+
+          } // namespace tst
+          TSTEOF
+      - name: First build (native) to list the parameters
+        run: python tools/build.py "plugins/Tracker Seq Test" --target native
+      - name: Draw the screens
+        run: python "plugins/Tracker Seq Test/make_test_skin.py"
+      - name: Build, validate, make MPC folder
+        run: python tools/build.py "plugins/Tracker Seq Test"
+      - name: Upload MPC plugin folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tracker-Seq-Test-MPC
+          path: plugins/Tracker Seq Test/build/*VST*
+          if-no-files-found: error
