@@ -466,6 +466,7 @@ jobs:
           ## Changes
           - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
             no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
+            The display flips just after a note instead of on it, and redraws more gently while playing.
             A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
             a pattern paste. Slowing a track down while playing no longer silences it. The keys that edit step values (Shift + arrows, number pad) only work with
             Step Edit on (F9), so they cannot change the STEP page unseen from PATTERN.
@@ -1802,6 +1803,7 @@ jobs:
           namespace {
           constexpr int kView = 16, kNumKnobs = 11, kNumKeys = 15, kCols = 8;
           constexpr double kAhead = 0.015;                             // steps are worked out this many seconds before they are due
+          constexpr double kScreenLag = 0.010;
           enum
           {
               // set by presets
@@ -2037,6 +2039,8 @@ jobs:
                           player_.block(front_, todo, free_ + (front_ - clock_) * per, per, n);
                           front_ += todo;
                       }
+                      // The screen follows a moment after the sound, so that the MPC draws a page flip between two notes, not on one.
+                      player_.look(clock_ - kScreenLag * ctx.sampleRate);
                       clockMs_ = player_.clockError() / per / ctx.sampleRate * 1000.0;
                       free_ += n * per;
                   }
@@ -2640,7 +2644,7 @@ jobs:
                   }
                   else if (top_ % kView || top_ >= len) top_ = std::min(top_, len - 1) / kView * kView;
 
-                  int rows[kView], left = 16;
+                  int rows[kView], left = player_.playing() ? 4 : 16;             // a few at a time while notes play, so drawing stays even
                   for (int r = 0; r < kView; ++r) rows[r] = windowRow(r);
                   auto line = [&](int row) { for (int r = 0; r < kView; ++r) if (rows[r] == row && row >= 0) return r + 1; return 0; };
 
@@ -3394,9 +3398,11 @@ jobs:
               int trackLen(int t) const { return s.len[t] > 0 ? s.len[t] : s.patLen[cur_]; }
               int playRow(int t) const                          // by the clock, not by what has fired: early steps fire ahead of it
               {
-                  const double q = (view_ - anchor_) * s.speed[t];
-                  return playing_ && q > -1e-6 ? (int)((long long)(q + 1e-6) % trackLen(t)) : -1;
+                  const double q = std::max(0.0, (view_ - anchor_) * s.speed[t]);
+                  return playing_ ? (int)((long long)(q + 1e-6) % trackLen(t)) : -1;
               }
+              // The screen shows the song at sample at: what is heard, not what is being worked out ahead.
+              void look(double at) { view_ = warp((pos0_ + (at - t0_) * per_) / s.rowPpq); }
               // port << 4 | channel. out: 0 = track t itself, 1 - 8 = another track's output, 9 - 16 = the extra outputs
               int dest(int t, int out = 0) const
               {
@@ -3442,7 +3448,11 @@ jobs:
                       if (s.restart) { offset_ = 0; anchor_ = 0; cur_ = s.wanted; rewind(); late_ = slack; begin_ = t0; }
                       else
                       {
-                          offset_ += std::round((expect_ - ppq) / s.rowPpq) * s.rowPpq;
+                          // whole rows at once; what is left over is evened out like any other difference
+                          const double rows = std::round((expect_ - ppq) / s.rowPpq) * s.rowPpq, err = ppq + rows - expect_;
+                          offset_ += rows;
+                          clockError_ = std::max(clockError_, std::fabs(err));
+                          if (rows != 0) ppq -= err * (1.0 - std::min(1.0, n / 6600.0));     // less than a row: taken as it is
                       }
                   }
                   else
@@ -3486,7 +3496,7 @@ jobs:
                       }
                   }
                   run(from, end);
-                  view_ = warp((pos0_ + n * per_ * 0.5) / s.rowPpq);
+                  look(t0 + n * 0.5);
               }
 
               // The row of track t nearest to time at; frac (exact only) = how far after it, or before it when negative.
