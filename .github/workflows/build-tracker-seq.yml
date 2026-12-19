@@ -51,7 +51,7 @@ jobs:
           {
             "name": "Tracker Seq",
             "manufacturer": "gltchsqnz",
-            "version": "1.1.0",
+            "version": "1.2.0",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GTrk",
@@ -60,7 +60,7 @@ jobs:
             "category": "Synth",
             "file32": "VST/tracker-seq-arm32.so",
             "file64": "VST/tracker-seq-arm64.so",
-            "description": "An 8-track MIDI sequencer with a tracker screen: 16 patterns of up to 64 rows, trig conditions and probability per step, retrigs, micro timing, chords, arps and slides, a length and speed per track, and note entry from pads or a USB keyboard. Each track has its own MIDI port to pick as the input of an MPC track. Makes no sound itself.",
+            "description": "An 8-track MIDI sequencer with a tracker screen: 16 patterns of up to 64 rows, trig conditions and probability per step, retrigs, micro timing, chords, arps and slides, a length and speed per track, steps that can play any of 16 outputs, and note entry from pads or a USB keyboard. Each track has its own MIDI port to pick as the input of an MPC track. Makes no sound itself.",
             "author": "gltchsqnz",
             "url": "",
             "license": "MIT"
@@ -405,7 +405,7 @@ jobs:
           4. Press Play on the MPC. Run = Always plays without it.
 
           ## Pages
-          - **PATTERN**: 16 rows of all 8 tracks. Each step shows its note, velocity and one extra (condition, else probability,
+          - **PATTERN**: 16 rows of all 8 tracks. Each step shows its note, velocity and one extra (condition, else output, probability,
             retrig, effect or timing). Tap a step to put the cursor there. Tap a track's name to mute it. PAGE -/+, RECORD, FILL.
           - **STEP** / **STEP FX** (press F2 again): one track with every column, and knobs for the step under the cursor. Tap the
             coloured T1 for the next track. Turning Note on an empty step starts from the last note used.
@@ -414,6 +414,12 @@ jobs:
           - **TRK 1-4 / 5-8**: each track's speed (1/4x - 4x), length (Pattern, or its own 1-64), transpose and channel.
           - **SETTINGS**: Run, Change (pattern changes at the end or now), Seq Loop, Follow, Rec Timing, MIDI Out, Octave,
             Bend Range, Keyboard, Exclusive, Theme.
+
+          ## Output: more than eight instruments
+          Output (STEP FX) sends a step somewhere else: to another track's instrument (Track 1 - 8) or to one of eight extra ports,
+          **Tracker Seq: Out 9** .. **Out 16**, set up on an MPC track like the others. The note then shows on that track's colour; Out 9 - 16
+          show an outline. The step still belongs to its own track: it ends that track's previous note, uses its transpose, and is
+          silenced by its mute, not by the other track's. In 1 Port mode Out 9 - 16 use MIDI channels 9 - 16.
 
           ## Playing notes in
           Pads and MIDI keyboards sound on the cursor's track. With RECORD on they are written: at the cursor while stopped (it then
@@ -453,6 +459,7 @@ jobs:
           - CPU: low; the screen is the heavy part, most of all with Follow = Scroll.
 
           ## Changes
+          - 1.2.0: Output per step: play another track's instrument, or one of eight extra ports (Out 9 - 16), shown in colour.
           - 1.1.0: Delay is now Timing, early as well as late (existing steps keep their delay). Step values can be edited from the
             USB keyboard. Rec Timing Exact records to the nearest row, early or late.
           - 1.0.1: the keys on PATTERN, STEP, STEP FX and EDIT light up for a moment when they are tapped.
@@ -1263,8 +1270,8 @@ jobs:
           TX, TW = MARGIN + 48, 128                                # first track, track pitch
           PCOL = ((3, 38), (42, 41), (84, 38))                     # note, velocity, extra inside a track
           STEP = (MARGIN, MARGIN, 776, 576)                        # STEP pages: one track
-          SCOL = (("NOTE", 56), ("VEL", 142), ("LEN", 212), ("TIMING", 284), ("COND", 374), ("PROB", 458), ("RETRIG", 542),
-                  ("FX", 650))
+          SCOL = (("NOTE", 56), ("VEL", 142), ("LEN", 212), ("TIMING", 284), ("COND", 374), ("PROB", 458), ("RETRIG", 536),
+                  ("FX", 632), ("OUT", 720))
           SIDE_X = W - MARGIN - 128                                # the column above the logo on PATTERN
           LCD = (SIDE_X, MARGIN, 128, 96)
           KNOB_X, KNOB_Y, KNOB_P = (818, 1036), 18, 108            # STEP pages: two columns of four narrow knobs
@@ -1279,7 +1286,7 @@ jobs:
           FN_KEYS = {"PATTERN": (0, 0), "STEP": (1, 0), "STEP FX": (1, 1), "EDIT": (2, 0), "TRK 1-4": (3, 0), "TRK 5-8": (3, 1),
                      "SETTINGS": (4, 0)}
           STEP_KNOBS = {"STEP": (("Note", "Vel", "Length", "Timing"), ("Condition", "Prob", "Retrig", "Ramp")),
-                        "STEP FX": (("Effect", "Amount"), ("New Length", "Advance"))}
+                        "STEP FX": (("Effect", "Amount", "Output"), ("New Length", "Advance"))}
           # keys: parameter, text, box; RECORD and FILL light up, the others are taps
           KEYS = {
               "PATTERN": [(n, t, (SIDE_X, 138 + 66 * i, 128, 56)) for i, (n, t) in enumerate(
@@ -1297,14 +1304,14 @@ jobs:
 
           # the column the USB keyboard edits (Key Column 1 - 10): the name on its tag, and the place among SCOL
           KEY_COLUMNS = (("NOTE", 0), ("VEL", 1), ("LEN", 2), ("TIMING", 3), ("COND", 4), ("PROB", 5), ("RETRIG", 6), ("RAMP", 6),
-                         ("FX", 7), ("AMOUNT", 7))
+                         ("FX", 7), ("AMOUNT", 7), ("OUT", 8))
 
 
           def column_box(i):
               """x and width of the text column behind Key Column i."""
               c = KEY_COLUMNS[i][1]
               x = SCOL[c][1]
-              return MARGIN + x - 8, (SCOL[c + 1][1] if c < 7 else STEP[2] - 4) - x
+              return MARGIN + x - 8, (SCOL[c + 1][1] if c + 1 < len(SCOL) else STEP[2] - 4) - x
 
 
           def is_step(page):
@@ -1388,6 +1395,9 @@ jobs:
                   for r in range(ROWS):
                       e.append(picture("play %d %d" % (t, r), "trk_play.png", (TX + t * TW - 3, line_y(r), TW - 2, RH - 1),
                                        gate("Play %d" % (t + 1), r + 1, ROWS + 1)))
+              for i in range(ROWS * 8):                            # a step sent to another track carries that track's colour
+                  e.append(filmstrip("out %d" % i, "trk_outs.png", 17, handle("C Out %d" % (i + 1)),
+                                     rect(TX + i % 8 * TW - 1, line_y(i // 8) + 3, 42, 26)))
               for r in range(ROWS):
                   e.append(value("row %d" % r, "Row No %d" % (r + 1), (MARGIN + 12, line_y(r), 32, RH - 1), 19.0, style="Regular"))
                   for t in range(8):
@@ -1416,13 +1426,16 @@ jobs:
                            gate("Step Play", r + 1, ROWS + 1)) for r in range(ROWS)]
               for i in range(len(KEY_COLUMNS)):                    # the keyboard's column: a light band and a lit tag over its name
                   x, w = column_box(i)
-                  e.append(picture("column %d" % i, "trk_tint.png", (x, line_y(0), w, ROWS * RH), gate("Key Column", i + 1, 11)))
-                  e.append(picture("tag %d" % i, "trk_tag_%d.png" % i, (x, MARGIN + 9, w, 28), gate("Key Column", i + 1, 11)))
+                  e.append(picture("column %d" % i, "trk_tint.png", (x, line_y(0), w, ROWS * RH), gate("Key Column", i + 1, len(KEY_COLUMNS) + 1)))
+                  e.append(picture("tag %d" % i, "trk_tag_%d.png" % i, (x, MARGIN + 9, w, 28), gate("Key Column", i + 1, len(KEY_COLUMNS) + 1)))
               for r in range(ROWS):
+                  for name, dx in (("note", SCOL[0][1]), ("out", SCOL[8][1])):
+                      e.append(filmstrip("%s colour %d" % (name, r), "trk_outs.png", 17, handle("S Out %d" % (r + 1)),
+                                         rect(MARGIN + dx - 4, line_y(r) + 3, 42, 26)))
                   e.append(value("row %d" % r, "Row No %d" % (r + 1), (MARGIN + 12, line_y(r), 32, RH - 1), 19.0, style="Regular"))
                   for c, (_n, dx) in enumerate(SCOL):
-                      right = SCOL[c + 1][1] if c < 7 else STEP[2] - 6
-                      e.append(value("step %d %d" % (r, c), "S%d C%d" % (r, c), (MARGIN + dx, line_y(r), right - dx - 2, RH - 1), 21.0))
+                      right = SCOL[c + 1][1] if c + 1 < len(SCOL) else STEP[2] - 6
+                      e.append(value("step %d %d" % (r, c), "S%d C%d" % (r, c) if c < 8 else "S Out %d" % (r + 1), (MARGIN + dx, line_y(r), right - dx - 2, RH - 1), 21.0))
               for r in range(ROWS):
                   e.append(picture("cursor %d" % r, "trk_cursor_wide.png", (MARGIN + 48, line_y(r), STEP[2] - 54, RH),
                                    gate("Step Row", r + 1, ROWS + 1)))
@@ -1579,6 +1592,15 @@ jobs:
                   rows = [bytearray(r) for r in c.rows()]
                   left_text(rows, txt("cap", name), 8, 15, PANEL_TEXT)
                   write_png_rgba(f("trk_tag_%d.png" % i), w, rows)
+              outs = [bytearray(42 * 4) for _ in range(26)]        # frame 0: nothing; 1 - 8: the track's colour; 9 - 16: its outline
+              for i in range(16):
+                  c, col = K.Canvas(42, 26), TRACK_COL[i % 8]
+                  if i < 8:
+                      K.rrect(c, 0, 0, 42, 26, 5.0, tuple(int(v * 0.62) for v in col) + (255,))      # darker, so white text reads
+                  else:
+                      K.rrect_outline(c, 1, 1, 40, 24, 5.0, 2.0, col + (255,))
+                  outs += c.rows()
+              write_png_rgba(f("trk_outs.png"), 42, outs)
               chips = []
               for t in range(8):
                   for name, col, ink in (("trk_head_%d.png", TRACK_COL[t], (14, 15, 17)), ("trk_mute_%d.png", (44, 49, 60), PANEL_TEXT)):
@@ -1749,7 +1771,7 @@ jobs:
           //
           // The patterns live in the plugin and are saved as extra state, not as parameters. The screen is a 16-row window:
           // hidden "display" parameters carry what every text column shows (only the plugin writes them), "tap" parameters are
-          // written only by the MPC. The ten step knobs are written by both: the plugin points them at the step under the
+          // written only by the MPC. The eleven step knobs are written by both: the plugin points them at the step under the
           // cursor, and for 150 ms after that it puts back any other value (a late echo must never land in the new step).
           //
           // Parameter order, ids and the uid GTrk are permanent: append only. 0 Velocity is harmless (the host nudges it).
@@ -1765,7 +1787,7 @@ jobs:
           using namespace tks;
 
           namespace {
-          constexpr int kView = 16, kNumKnobs = 10, kNumKeys = 15, kCols = 8;
+          constexpr int kView = 16, kNumKnobs = 11, kNumKeys = 15, kCols = 8;
           enum
           {
               // set by presets
@@ -1776,14 +1798,15 @@ jobs:
               kChannel = kPresetEnd, kFillOn = kChannel + kTracks, kRecord, kRun, kChange, kSeqLoop, kFollow, kAdvance, kOctave,
               kNewLen, kRecTime, kBendRange, kKeyboard, kExclusive, kOutput, kScope, kTheme, kUserEnd,
               // the step under the cursor
-              kKnob = kUserEnd, kKeys = kKnob + kNumKnobs,
+              kKnob = kUserEnd, kKeys = kKnob + 10,                             // the eleventh knob, Output, came later: kOutKnob
               // readings
               kCursor = kKeys + kNumKeys, kStepRow, kStepPlay, kCurTrack, kPlay, kRowNo = kPlay + kTracks,
               kPort = kRowNo + kView, kDevice, kRange, kNowPlaying,
               kCells, kSteps = kCells + kView * kTracks * 3, kTaps = kSteps + kView * kCols, kRowTaps = kTaps + kView * kTracks,
               kKeyLit = kRowTaps + kView,                              // 1.0.1
               kField,                                                 // 1.1.0
-              kNumParams
+              kOutKnob, kStepOut, kCellOut = kStepOut + kView,        // 1.2.0
+              kNumParams = kCellOut + kView * kTracks
           };
           enum { kKeyPagePrev = 0, kKeyPageNext, kKeyCopy, kKeyPaste, kKeyClear, kKeyUndo, kKeyNoteUp, kKeyNoteDown, kKeyOctUp,
                  kKeyOctDown, kKeyRowUp, kKeyRowDown, kKeyDouble, kKeyTrack, kKeyOff };
@@ -1879,6 +1902,9 @@ jobs:
                   each(kView, "rtap%d", "Row Tap %d", [](auto i, auto n, int) { return hidden(boolParam(i, n, false)); });
                   addParam(hidden(intParam("key_lit", "Key Lit", 0, kNumKeys, 0)));              // 1 + the key that lights up for a moment
                   addParam(hidden(intParam("field", "Key Column", 0, kNumKnobs, 0)));            // 1 + the knob the keyboard edits, 0 = keyboard off
+                  addParam(hidden(intParam("e_out", "Output", 0, kOuts, 0)));                   // where the step goes: 0 = its own track
+                  each(kView, "so%d", "S Out %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kOuts, 0)); });
+                  each(kView * kTracks, "co%d", "C Out %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kOuts, 0)); });
 
                   preset("Init", 0, {});
                   preset("House Grid", 1, {});
@@ -1896,7 +1922,7 @@ jobs:
               {
                   PluginInfo i;
                   i.name = "Tracker Seq"; i.vendor = "gltchsqnz"; i.uniqueId = MPC_FOURCC('G', 'T', 'r', 'k');
-                  i.version = 1100; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
+                  i.version = 1200; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
                   return i;
               }
 
@@ -1930,8 +1956,8 @@ jobs:
 
               void saveExtraState(std::vector<uint8_t>& out) override
               {
-                  // "TKS1", then every step that is not blank: pattern, row, track, the ten bytes of Cell
-                  out.insert(out.end(), {'T', 'K', 'S', '1'});
+                  // "TKS2", then every step that is not blank: pattern, row, track, the bytes of Cell. "TKS1" (before 1.2.0): ten bytes
+                  out.insert(out.end(), {'T', 'K', 'S', '2'});
                   for (int p = 0; p < kPatterns; ++p) for (int r = 0; r < kRows; ++r) for (int t = 0; t < kTracks; ++t)
                   {
                       const Cell c = pat_[p].c[r][t];
@@ -1944,13 +1970,14 @@ jobs:
               }
               void loadExtraState(const uint8_t* d, size_t size) override
               {
-                  if (size < 4 || std::memcmp(d, "TKS1", 4) != 0) return;
+                  if (size < 4 || std::memcmp(d, "TKS", 3) != 0 || (d[3] != '1' && d[3] != '2')) return;
+                  const size_t bytes = d[3] == '1' ? 10 : sizeof(Cell), record = 3 + bytes;
                   for (Pattern& p : stage_) p = Pattern();
-                  for (size_t i = 4; i + 13 <= size; i += 13)
+                  for (size_t i = 4; i + record <= size; i += record)
                   {
                       if (d[i] >= kPatterns || d[i + 1] >= kRows || d[i + 2] >= kTracks) continue;
                       Cell c;
-                      std::memcpy(&c, d + i + 3, sizeof(c));
+                      std::memcpy(&c, d + i + 3, bytes);
                       stage_[d[i]].c[d[i + 1]][d[i + 2]] = clean(c);
                   }
                   staged_.store(true, std::memory_order_release);
@@ -2014,6 +2041,8 @@ jobs:
               bool formatValue(int i, float v, std::string& out) override
               {
                   const int k = (int)std::lround(v);
+                  if (i == kOutKnob) { out = k == 0 ? "Own" : (k < 9 ? "Track " : "Out ") + std::to_string(k); return true; }
+                  if (i >= kStepOut && i < kCellOut) { out = k ? std::to_string(k) : "."; return true; }
                   if (i >= kTaps) return false;                        // taps, Key Lit, Key Column: never read as text
                   if (i >= kSteps) { out = codeText((i - kSteps) % kCols, k); return true; }
                   if (i >= kCells) { const int c = (i - kCells) % 3; out = codeText(c == 2 ? 8 : c, k); return true; }
@@ -2043,6 +2072,7 @@ jobs:
               // Only by time: what one track does at the same instant is already in the right order (note off, then on).
               struct Order { bool operator()(const Out& a, const Out& b) const { return a.at < b.at; } };
 
+              static int knobParam(int i) { return i < 10 ? kKnob + i : kOutKnob; }
               int getInt(int i) const { return (int)std::lround(get(i)); }
               int editPat() const { return getInt(kPattern) - 1; }
               int patLen() const { return getInt(kPatLen + editPat()); }
@@ -2054,6 +2084,7 @@ jobs:
                   c.setTiming(c.timing()); c.cond = std::min<uint8_t>(c.cond, kNumCond - 1);
                   c.miss = std::min<uint8_t>(c.miss, 99); c.retrig = std::min<uint8_t>(c.retrig, kNumRetrig - 1);
                   c.ramp = std::min<uint8_t>(c.ramp, 2); c.fx = std::min<uint8_t>(c.fx, kNumFx - 1); c.amount &= 127;
+                  c.out = std::min<uint8_t>(c.out, kOuts);
                   return c;
               }
 
@@ -2237,7 +2268,7 @@ jobs:
               // ---- the step knobs from the keyboard: Shift + arrows, and the number pad ---------------------------------------
               bool stepKey(int code)
               {
-                  static const int big[kNumKnobs] = {12, 10, 4, 6, 8, 10, 2, 1, 4, 16};
+                  static const int big[kNumKnobs] = {12, 10, 4, 6, 8, 10, 2, 1, 4, 16, 4};
                   static const int pad[] = {82, 79, 80, 81, 75, 76, 77, 71, 72, 73};          // number pad 0 - 9
                   if (shift_) switch (code)
                   {
@@ -2265,7 +2296,7 @@ jobs:
               void nudge(int by)
               {
                   typed_ = -1;
-                  const int lo = (int)param(kKnob + field_).min, hi = (int)param(kKnob + field_).max;
+                  const int lo = (int)param(knobParam(field_)).min, hi = (int)param(knobParam(field_)).max;
                   const int was = (int)knobValue(cell(), field_);
                   int v = std::min(hi, std::max(lo, was + by));
                   if (field_ == 0 && by < -1 && was > 2) v = std::max(2, v);                  // an octave down never ends at OFF
@@ -2274,12 +2305,12 @@ jobs:
               void resetField()
               {
                   typed_ = -1;
-                  const int v[kNumKnobs] = {0, getInt(kVelocity), getInt(kNewLen), 0, 0, 100, 0, 0, 0, 0};
+                  const int v[kNumKnobs] = {0, getInt(kVelocity), getInt(kNewLen), 0, 0, 100, 0, 0, 0, 0, 0};
                   knob(field_, v[field_]);
               }
               void type(int digit)                                    // digits that follow each other within 1.5 s make one number
               {
-                  const int at = cellId() * kNumKnobs + field_, hi = (int)param(kKnob + field_).max;
+                  const int at = cellId() * kNumKnobs + field_, hi = (int)param(knobParam(field_)).max;
                   const bool more = typed_ >= 0 && typedAt_ == at && clock_ - typedTime_ < fs_ * 1.5;
                   const int last = more ? typed_ : 0, full = last * 10 + digit;
                   typedAt_ = at; typedTime_ = clock_; typed_ = full;
@@ -2310,7 +2341,7 @@ jobs:
                   }
                   if (v < 0) return;
                   if (field_ == 3 && more && cell().timing() < 0) v = -v;
-                  knob(field_, std::max((int)param(kKnob + field_).min, std::min(hi, v)));
+                  knob(field_, std::max((int)param(knobParam(field_)).min, std::min(hi, v)));
               }
 
               template <class F> void scope(F f)                      // every step in the Scope
@@ -2398,7 +2429,7 @@ jobs:
               {
                   for (int i = 0; i < kNumKeys; ++i) keySeen_[i] = getNormalised(kKeys + i);
                   for (int i = 0; i < kView * (kTracks + 1); ++i) tapSeen_[i] = getNormalised(kTaps + i);
-                  for (int i = 0; i < kNumKnobs; ++i) knobSeen_[i] = getNormalised(kKnob + i);
+                  for (int i = 0; i < kNumKnobs; ++i) knobSeen_[i] = getNormalised(knobParam(i));
                   lastPattern_ = getInt(kPattern);
               }
               void input()
@@ -2428,12 +2459,12 @@ jobs:
                   }
                   for (int i = 0; i < kNumKnobs; ++i)
                   {
-                      const float v = getNormalised(kKnob + i);
+                      const float v = getNormalised(knobParam(i));
                       if (v == knobSeen_[i]) continue;
-                      if (knobGuard_ > 0) { setNormalised(kKnob + i, knobSeen_[i]); shown_[kKnob + i] = -1; continue; }
+                      if (knobGuard_ > 0) { setNormalised(knobParam(i), knobSeen_[i]); shown_[knobParam(i)] = -1; continue; }
                       knobSeen_[i] = v;
-                      shown_[kKnob + i] = getInt(kKnob + i);
-                      knob(i, getInt(kKnob + i));
+                      shown_[knobParam(i)] = getInt(knobParam(i));
+                      knob(i, getInt(knobParam(i)));
                   }
               }
               void knob(int i, int v)
@@ -2455,12 +2486,13 @@ jobs:
                       case 6: c.retrig = (uint8_t)v; break;
                       case 7: c.ramp = (uint8_t)v; break;
                       case 8: c.fx = (uint8_t)v; shown_[kKnob + 9] = -1; break;  // Amount reads differently per effect
-                      default: c.amount = (uint8_t)v; break;
+                      case 9: c.amount = (uint8_t)v; break;
+                      default: c.out = (uint8_t)v; break;
                   }
               }
               static float knobValue(const Cell& c, int i)
               {
-                  const int v[kNumKnobs] = {c.note, c.vel, c.len, c.timing(), c.cond, 100 - c.miss, c.retrig, c.ramp, c.fx, c.amount};
+                  const int v[kNumKnobs] = {c.note, c.vel, c.len, c.timing(), c.cond, 100 - c.miss, c.retrig, c.ramp, c.fx, c.amount, c.out};
                   return (float)v[i];
               }
 
@@ -2537,9 +2569,9 @@ jobs:
                   for (int i = 0; i < kNumKnobs; ++i)
                   {
                       const float v = knobValue(c, i);
-                      if (!report(kKnob + i, v)) continue;
-                      if (knobSeen_[i] != getNormalised(kKnob + i)) knobGuard_ = std::max(knobGuard_, (int)(fs_ * 0.15));
-                      knobSeen_[i] = getNormalised(kKnob + i);
+                      if (!report(knobParam(i), v)) continue;
+                      if (knobSeen_[i] != getNormalised(knobParam(i))) knobGuard_ = std::max(knobGuard_, (int)(fs_ * 0.15));
+                      knobSeen_[i] = getNormalised(knobParam(i));
                   }
                   const int cur = line(row_);
                   report(kCursor, cur ? (float)((cur - 1) * kTracks + track_ + 1) : 0.0f);
@@ -2554,6 +2586,12 @@ jobs:
                   report(kRange, (float)(rows[0] + 1));
 
                   // then whatever text is out of date, a few at a time: the PATTERN page, the STEP page, the user's own knobs
+                  for (int i = 0; i < kView * (kTracks + 1) && left > 0; ++i)         // where steps go, shown as colours
+                  {
+                      const int r = i / (kTracks + 1), t = i % (kTracks + 1);
+                      const int o = rows[r] < 0 ? 0 : pat_[ep].c[rows[r]][t < kTracks ? t : track_].out;
+                      if (report(t < kTracks ? kCellOut + r * kTracks + t : kStepOut + r, (float)o)) --left;
+                  }
                   static const int kTotal = kView * (1 + kTracks * 3 + kCols) + kUserEnd;
                   for (int i = 0; i < kTotal && left > 0; ++i)
                   {
@@ -2615,7 +2653,7 @@ jobs:
           TKSEOF
           cat > "src/AlsaMidiOut.h" <<'TKSEOF'
           // AlsaMidiOut - MIDI output for an MPC plugin through its own ALSA sequencer port (gltchsqnz, MIT licence; from Arp Seq 1.1.5 and Tracker Seq Test)
-          // Nine output ports: "Track 1" .. "Track 8" (port 0-7) and "All Tracks" (port 8).
+          // Output ports: "Track 1" .. "Track 8" (port 0-7), "All Tracks" (8), and since 1.2.0 "Out 9" .. "Out 16" (9-16).
           //
           // The MPC host throws away a plugin's VST MIDI output, but the MPC runs on Linux and lists ALSA sequencer
           // clients as MIDI inputs. So the plugin opens its own sequencer client ("Tracker Seq"), creates its output ports
@@ -2698,7 +2736,7 @@ jobs:
           private:
               struct Ev { uint64_t due; uint8_t port, status, d1, d2; };
               static constexpr uint32_t kRing = 4096;
-              static constexpr int kPorts = 9;
+              static constexpr int kPorts = 17;
 
               // Wake the sender thread if it sleeps with nothing queued (always when forced).
               void wake(bool force)
@@ -2774,7 +2812,8 @@ jobs:
                   {
                       char label[16];
                       if (i < 8) std::snprintf(label, sizeof(label), "Track %d", i + 1);
-                      else std::snprintf(label, sizeof(label), "All Tracks");
+                      else if (i == 8) std::snprintf(label, sizeof(label), "All Tracks");
+                      else std::snprintf(label, sizeof(label), "Out %d", i);
                       port_[i] = port(seq_, label, 0x01 | 0x20 /* CAP_READ | CAP_SUBS_READ */,
                                       0x02 | 0x100000 /* TYPE_MIDI_GENERIC | TYPE_APPLICATION */);
                       if (port_[i] < 0) { close_(seq_); seq_ = nullptr; state_.store(kFailed); return false; }
@@ -3023,12 +3062,14 @@ jobs:
                                                                // signed since 1.1.0 (negative = early), see timing()
               uint8_t cond = 0, miss = 0;                      // miss = 100 - probability
               uint8_t retrig = 0, ramp = 0, fx = 0, amount = 0;
+              uint8_t out = 0;                                 // 1.2.0: 0 = its own track, 1 - 8 = that track's output, 9 - 16 = Out 9 - 16
               int timing() const { return (int8_t)delay; }
               void setTiming(int t) { delay = (uint8_t)(int8_t)(t < -23 ? -23 : t > 23 ? 23 : t); }
               bool empty() const { return !note && !fx; }
-              bool blank() const { return !(note | vel | len | delay | cond | miss | retrig | ramp | fx | amount); }
+              bool blank() const { return !(note | vel | len | delay | cond | miss | retrig | ramp | fx | amount | out); }
           };
-          static_assert(sizeof(Cell) == 10, "Cell is saved as 10 bytes");
+          static_assert(sizeof(Cell) == 11, "Cell is saved as 11 bytes (10 before 1.2.0)");
+          constexpr int kOuts = 16;
           struct Pattern { Cell c[kRows][kTracks]; };
 
           constexpr int kNumLen = 14, kHold = 13;
@@ -3084,10 +3125,11 @@ jobs:
           inline int probCode(const Cell& c) { return c.miss ? 101 - c.miss : 0; }
           inline int retrigCode(const Cell& c) { return c.retrig ? c.retrig * 3 + c.ramp : 0; }
           inline int fxCode(const Cell& c) { return c.fx ? c.fx * 128 + c.amount : 0; }
-          // The PATTERN page has room for one extra: condition, else probability, retrig, effect, delay.
+          // The PATTERN page has room for one extra: condition, else output, probability, retrig, effect, delay.
           inline int markCode(const Cell& c)
           {
               if (c.cond) return c.cond;
+              if (c.out) return 50 + c.out;
               if (c.miss) return 100 + (100 - c.miss);
               if (c.retrig) return 250 + c.retrig;
               if (c.fx) return 300 + c.fx;
@@ -3109,7 +3151,8 @@ jobs:
                   case 6: return "R" + std::to_string(kRetrig[(k / 3) % kNumRetrig]) + (k % 3 == 1 ? " UP" : k % 3 == 2 ? " DN" : "");
                   case 7: return std::string(kFxTag[(k / 128) % kNumFx]) + " " + amountText(k / 128, k % 128);
                   default:
-                      if (k < 100) return condName(k);
+                      if (k < 50) return condName(k);
+                      if (k < 100) return ">" + std::to_string(k - 50);
                       if (k < 250) return std::to_string(k - 100) + "%";
                       if (k < 300) return "R" + std::to_string(kRetrig[(k - 250) % kNumRetrig]);
                       if (k < 350) return kFxTag[(k - 300) % kNumFx];
@@ -3165,7 +3208,13 @@ jobs:
                   const double q = (view_ - anchor_) * s.speed[t];
                   return playing_ && q > -1e-6 ? (int)((long long)(q + 1e-6) % trackLen(t)) : -1;
               }
-              int dest(int t) const { return (s.onePort ? 8 : t) << 4 | s.channel[t]; }
+              // port << 4 | channel. out: 0 = track t itself, 1 - 8 = another track's output, 9 - 16 = the extra outputs
+              int dest(int t, int out = 0) const
+              {
+                  if (out > 8) return (s.onePort ? 8 : out) << 4 | (out - 1);
+                  if (out > 0) t = out - 1;
+                  return (s.onePort ? 8 : t) << 4 | s.channel[t];
+              }
 
               void add(double at, int dest, int status, int d1, int d2)
               {
@@ -3247,6 +3296,7 @@ jobs:
                   int waiting = 0;                              // steps that wait for their Timing, the earliest first: a late
                   double startAt[3] = {}; Cell next[3];         // step may still wait when an early one after it is due
                   Cell step;                                    // the step that sounds
+                  int out = 0;                                  // and where it goes
                   int num = 0, note[3] = {}, dest[3] = {};      // sounding
                   double offAt = 1e300, hitAt = 1e300, arpAt = 1e300, modAt = 1e300;
                   int hits = 0, hit = 0, vel = 100, chord[3] = {}, chordNum = 0, arp[3] = {}, arpPos = 0;
@@ -3363,7 +3413,8 @@ jobs:
                   Track& x = tr_[t];
                   const Cell c = x.step;
                   const double row = rowSamples(t);
-                  const int d = dest(t), v = c.amount;
+                  if (c.note > kOff) { release(t, at); bend(t, at, 0); x.out = c.out; }   // the step before ends where it was sent
+                  const int d = dest(t, c.out ? c.out : x.out), v = c.amount;
                   switch (c.fx)
                   {
                       case kFxMod: add(at, d, 0xB0, 1, v); break;
@@ -3377,8 +3428,6 @@ jobs:
                   if (c.note == kOff) { release(t, at); return; }
                   if (c.note > kOff)
                   {
-                      release(t, at);
-                      bend(t, at, 0);
                       x.modAt = x.arpAt = kNever;
                       int n = c.note - 2 + s.transpose[t];
                       if (c.fx == kFxRndNote) n += spread(std::min(v, 24));
@@ -3460,8 +3509,8 @@ jobs:
               {
                   Track& x = tr_[t];
                   if (x.num >= 3) return;
-                  x.note[x.num] = n; x.dest[x.num++] = dest(t);
-                  add(at, dest(t), 0x90, n, v);
+                  x.note[x.num] = n; x.dest[x.num++] = dest(t, x.out);
+                  add(at, dest(t, x.out), 0x90, n, v);
               }
               void releaseNotes(int t, double at)
               {
@@ -3484,7 +3533,7 @@ jobs:
               {
                   Track& x = tr_[t];
                   if (v == x.bendNow) return;
-                  if (v) x.bendDest = dest(t);
+                  if (v) x.bendDest = dest(t, x.out);
                   x.bendNow = v;
                   const int w = std::min(16383, std::max(0, v + 8192));
                   add(at, x.bendDest, 0xE0, w & 127, w >> 7);
