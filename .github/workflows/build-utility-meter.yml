@@ -32,7 +32,7 @@ jobs:
           {
             "name": "Utility Meter",
             "manufacturer": "gltchsqnz",
-            "version": "1.2.4",
+            "version": "1.2.5",
             "format": "vst2",
             "kind": "effect",
             "uid": "GUtM",
@@ -195,6 +195,8 @@ jobs:
           **1.2.2 (9 Dec 2026), lighter on the CPU:** the true-peak filter skips windows of zeros (bit-identical readings); page backgrounds saved without an alpha channel and knob film strips with 63 frames instead of 127 (pixel-identical backgrounds; less to load when a page opens, which helps the gen1 MPCs). Parameters and presets unchanged.
 
           **1.2.3 (14 Dec 2026), screen follows preset changes:** after a preset or project load the MPC did not redraw the controls by itself, so the screen kept showing the old values until the plugin window was closed and opened again. Now, 0.3 s after a load, the plugin reports every control to the MPC (as Twist FX, Glitch FX and Ultra Limit do), and for 2 s keeps the loaded switch / choice settings from being overwritten by late echoes. Sound, parameters and presets unchanged.
+
+          **1.2.5 (19 Dec 2026), skin only:** the text in the dark panels is white.
 
           **1.2.4 (14 Dec 2026), page edges:** the screen now keeps the same 26 px border as the other gltchsqnz plugins (the gap between the logo plate and the screen corner): the controls along the top, the panels and the Theme switch sit 26 px from every edge, and the lower panels line up with the bottom of the logo plate. Skin only: sound, parameters, presets and readings unchanged.
 
@@ -617,7 +619,7 @@ jobs:
                   i.name = "Utility Meter";
                   i.vendor = "gltchsqnz";
                   i.uniqueId = MPC_FOURCC('G', 'U', 't', 'M');
-                  i.version = 1240; // 1.2.4: 26 px page edges (skin only); 1.2.3: screen follows preset / project loads
+                  i.version = 1250; // 1.2.5: skin only
                   i.isInstrument = false;
                   i.numInputs = 2;
                   i.numOutputs = 2;
@@ -1349,7 +1351,7 @@ jobs:
                   "face": 104, "bezel": ((18, 19, 22, 255), (118, 123, 132, 255)),
                   "panel": ((62, 66, 73, 255), (52, 55, 61, 255)), "amp": 8.5,
                   "labelText": "fff4f6fa", "labelMuted": "ffb9bec7",
-                  "strong": "ff6aa8ff", "sep": ((36, 38, 43), (84, 89, 97)),
+                  "strong": "fff4f6fa", "sep": ((36, 38, 43), (84, 89, 97)),
               },
           }
           THEME_ORDER = ("Light", "Dark")
@@ -1406,7 +1408,8 @@ jobs:
 
           LCD = (21, 24, 30)                         # dark panel colour
           LCD_TEXT = "fff0f5ff"
-          LCD_MUTED = "ff8fb4f0"
+          LCD_MUTED = LCD_TEXT                         # 1.2.5: all text in the dark panels is white
+          PANEL_WHITE = (240, 245, 255)
           INK = "ff16181b"
           INK_MUTED = "ff3d4148"
 
@@ -1839,7 +1842,7 @@ jobs:
               bx, by, bw, bh = BARS
               for side, x in (("L", BAR_XL), ("R", BAR_XR)):
                   cx = x + BAR_W // 2
-                  e.append(label("bar %s name" % side, "Text", "Data", rect(cx - 30, by + 4, 60, 26), "ffd8dee8", 24,
+                  e.append(label("bar %s name" % side, "Text", "Data", rect(cx - 30, by + 4, 60, 26), LCD_TEXT, 24,
                                  "SemiBold", "horizontallyCentred verticallyCentred", side))
                   e.append(filmstrip("bar " + side, "lm_bar.png", BAR_FRAMES, handle("Bar " + side),
                                      rect(x, BAR_TOP, BAR_W, BAR_H)))
@@ -2225,7 +2228,7 @@ jobs:
                   fill_rows(rows, BAR_XL + BAR_W + 3, y, 6, 1, col)
                   fill_rows(rows, BAR_XR - 9, y, 6, 1, col)
                   key = "s13:" + ("+3" if db == 3 else str(db))
-                  text_at(rows, key, cx, y + 5, col)
+                  text_at(rows, key, cx, y + 5, PANEL_WHITE)
               # dark wells behind the bars
               for x in (BAR_XL, BAR_XR):
                   fill_rows(rows, x - 1, BAR_TOP - 2, BAR_W + 2, BAR_H + 4, (8, 9, 12))
@@ -2296,7 +2299,7 @@ jobs:
                   x = int(round(x0 + (v + 1.0) / 2.0 * w))
                   col = (255, 120, 110) if v < 0 else (170, 180, 196)
                   fill_rows(rows, x, ybar + CORR_H + 2, 1, 4, col)
-                  text_at(rows, key, min(max(x, x0 + 8), x0 + w - 8), ybar + CORR_H + 18, col)
+                  text_at(rows, key, min(max(x, x0 + 8), x0 + w - 8), ybar + CORR_H + 18, PANEL_WHITE)
 
 
           def draw_stats_panel(rows):

@@ -58,7 +58,7 @@ jobs:
           {
             "name": "Arp Seq",
             "manufacturer": "gltchsqnz",
-            "version": "1.1.4",
+            "version": "1.1.5",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GArp",
@@ -987,6 +987,8 @@ jobs:
           instrument track's MIDI Input is Arp Seq: MIDI Out, with Input Monitor on Auto or Merge. Then turn Arp Seq off or
           mute its track, so the arp does not play on top of what you recorded.
 
+          **1.1.5 (19 Dec 2026), skin only:** every page keeps the logo's 26 px gap from the screen edges.
+
           **1.1.4 (9 Dec 2026), lighter on the CPU:** Page backgrounds saved without an alpha channel and knob film strips with 63 frames instead of 127 (pixel-identical backgrounds; less to load when a page opens, which helps the gen1 MPCs). Sound, parameters and presets unchanged.
 
           ## Licence
@@ -1276,7 +1278,7 @@ jobs:
                   i.name = "Arp Seq";
                   i.vendor = "gltchsqnz";
                   i.uniqueId = MPC_FOURCC('G', 'A', 'r', 'p');   // must match "uid" in plugin.json
-                  i.version = 1140; // 1.1.4: CPU (skin only)
+                  i.version = 1150; // 1.1.5: skin only
                   i.isInstrument = true;
                   i.numInputs = 0;
                   i.numOutputs = 2;                               // silent: the notes leave through the MIDI port
@@ -3088,17 +3090,18 @@ jobs:
           LED_Y, LED_H = 108, 12
           BAR_Y, BAR_H = 128, 262
           VAL_Y, VAL_H = BAR_Y + BAR_H + 4, 30
-          LANE_SLOTS = (("Length", 21), ("Rate", 21 + gen_ui.SLOT_W + 42), ("Order", 21 + 2 * (gen_ui.SLOT_W + 42)))
+          LANE_SLOTS = (("Length", 18), ("Rate", 18 + 322), ("Order", 18 + 2 * 322))
           LANE_SLOT_Y = 474
 
-          ROWS_Y = (6, 120, 234, 348)
-          ARP_ROWS_Y = (10, 136, 262, 388)           # 1.1.2: the ARP rows spread out over the room the readout gave up
+          ROWS_Y = (18, 129, 240, 351)               # 1.1.5: knob rings 26 px from the top and left, like the logo
+          SLOT_PITCH = 322                           # slots at 18 / 340 / 662 / 984
+          ARP_ROWS_Y = (18, 141, 264, 388)           # 1.1.2: the ARP rows spread out over the room the readout gave up
           ARP_LCD = (MARGIN, 628 - MARGIN - 70, 920, 70)   # 1.1.2: bottom edge 26 px from the screen's, level with the logo
           SLED_P, SLED_W, SLED_H = 36, 28, 12        # the ARP page's step LEDs
           SLED_X = ARP_LCD[0] + 22
           NOTE_RO = (640, ARP_LCD[1] + 18, 170, 34)
           HELD_RO = (810, ARP_LCD[1] + 18, 120, 34)
-          THEME_SLOT = (21, 470)                     # the Theme switch on SETTINGS, under the row (no Q-Link)
+          THEME_SLOT = (18, 470)                     # the Theme switch on SETTINGS, under the row (no Q-Link)
           MIDI_LCD = (330, THEME_SLOT[1] + SEG_Y - 4, 380, 48)
 
           NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -3131,10 +3134,10 @@ jobs:
                   row = [i for i in idx if i // 4 == r]
                   if not row:
                       continue
-                  total = len(row) * gen_ui.SLOT_W + (len(row) - 1) * GRID_GAP
+                  total = gen_ui.SLOT_W + (len(row) - 1) * SLOT_PITCH
                   x0 = (gen_ui.SCREEN_W - total) // 2
                   for j, i in enumerate(row):
-                      out.append((i, x0 + j * (gen_ui.SLOT_W + GRID_GAP), rows_y[r]))
+                      out.append((i, x0 + j * SLOT_PITCH, rows_y[r]))
               return out
 
 
@@ -3303,7 +3306,7 @@ jobs:
                   x, x2 = min(xs) - pad, max(xs) + gen_ui.SLOT_W + pad
                   ys = sorted({p[2] for p in pos})
                   gap = min([b - a - gen_ui.SLOT_H for a, b in zip(ys, ys[1:])] or [2 * pad + 1])
-                  vpad = max(3, min(pad, (gap - 1) // 2))   # a rim that keeps the rectangles apart (3 px when 7 px apart)
+                  vpad = max(1, min(pad, (gap - 1) // 2))   # a rim that keeps the rectangles apart (1 px when 4 px apart)
                   r = rect(max(x, 2), max(y - vpad, 2), min(x2, gen_ui.SCREEN_W - 2) - max(x, 2),
                            gen_ui.SLOT_H + 2 * vpad - (max(y - vpad, 2) - (y - vpad)))
                   out.append((r, [page.controls[p[0]].param.name for p in row]))
