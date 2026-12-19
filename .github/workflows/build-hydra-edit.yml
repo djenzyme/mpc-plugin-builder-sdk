@@ -57,7 +57,7 @@ jobs:
           {
             "name": "Hydra Edit",
             "manufacturer": "gltchsqnz",
-            "version": "1.0.0",
+            "version": "1.0.1",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GHyE",
@@ -1696,7 +1696,7 @@ jobs:
           def reading_component(width):
               """A reading over its dark panel (width = the panel's): its name small, its text large, both white."""
               white = argb_hex(PANEL_TEXT)
-              children = [gen_ui.entry("name", "Label", gen_ui.label_data("Name", argb_hex((170, 180, 198)), 22.0),
+              children = [gen_ui.entry("name", "Label", gen_ui.label_data("Name", white, 22.0),
                                        rect(18, 8, width - 36, 30), "No", "Show", "Always"),
                           gen_ui.entry("value", "Label", gen_ui.label_data("Value", white, 30.0),
                                        rect(18, 42, width - 36, 46), "No", "Show", "Always")]
@@ -2125,7 +2125,9 @@ jobs:
           HYEEOF
           mkdir -p "$(dirname "README.md")"
           cat > "README.md" <<'HYEEOF'
-          # Hydra Edit 1.0.0
+          # Hydra Edit 1.0.1
+
+          1.0.1 (19 Dec 2026): skin only, the text in the dark panels is white.
 
           An editor for an ASM Hydrasynth Explorer on the MPC. It talks to the Hydrasynth through its USB MIDI port, using
           its own MIDI link (the MPC drops plugin MIDI out). It makes no sound.
@@ -2238,7 +2240,7 @@ jobs:
           HYEEOF
           mkdir -p "$(dirname "src/HydraEdit.cpp")"
           cat > "src/HydraEdit.cpp" <<'HYEEOF'
-          // Hydra Edit - an ASM Hydrasynth Explorer editor for the MPC (gltchsqnz, MIT). 1.0.0.
+          // Hydra Edit - an ASM Hydrasynth Explorer editor for the MPC (gltchsqnz, MIT). 1.0.1.
           //
           // Built on Blofeld Edit 1.0.0 (the template: own ALSA client, link thread, apply ring, readings, push keys,
           // project-load hold) and on what Hydra MIDI Test 0.1.1 proved on an MPC Live III with a Hydrasynth Explorer OS 2.2.0
@@ -2670,7 +2672,7 @@ jobs:
                   info.name         = "Hydra Edit";
                   info.vendor       = "gltchsqnz";
                   info.uniqueId     = MPC_FOURCC('G', 'H', 'y', 'E');
-                  info.version      = 1000;           // 1.0.0
+                  info.version      = 1010;           // 1.0.1: skin only
                   info.isInstrument = true;
                   info.numInputs    = 0;
                   info.numOutputs   = 2;
@@ -3717,7 +3719,7 @@ jobs:
                   if (!why.empty()) { setText(kStatus, "No ALSA"); return; }
                   if (seq_.open("Hydra Edit", "Hydra Link") < 0) { setText(kStatus, "ALSA error"); return; }
                   seq_.connectFrom(0, 1);
-                  log("---- Hydra Edit 1.0.0 started");
+                  log("---- Hydra Edit 1.0.1 started");
                   updatePatchText("Init");
                   scanAndLink(true);
                   lastScanMs_ = steadyMs();

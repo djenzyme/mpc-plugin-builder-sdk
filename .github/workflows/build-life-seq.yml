@@ -58,7 +58,7 @@ jobs:
           {
             "name": "Life Seq",
             "manufacturer": "gltchsqnz",
-            "version": "2.2.2",
+            "version": "2.2.3",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GLif",
@@ -427,6 +427,8 @@ jobs:
           or later with External plugins enabled (Preferences -> Enhancements (Beta) -> Enable Enhancements and External
           Plugin Support). It is an instrument, so it does not run on the MPC Sample.
 
+          **2.2.3 (19 Dec 2026), skin only:** PLAY, MOD and SETTINGS keep the logo's 26 px gap from the screen edges.
+
           **2.2.2 (9 Dec 2026), lighter on the CPU:** the MIDI sender thread sleeps until there is something to send instead of waking every millisecond (Arp Seq 1.1.2's fix; same notes out, about a third of the CPU); page backgrounds saved without an alpha channel and knob film strips with 63 frames instead of 127 (pixel-identical backgrounds; less to load when a page opens, which helps the gen1 MPCs). Parameters and presets unchanged.
 
           ## Licence
@@ -737,7 +739,7 @@ jobs:
                   i.name = "Life Seq";
                   i.vendor = "gltchsqnz";
                   i.uniqueId = MPC_FOURCC('G', 'L', 'i', 'f');   // must match "uid" in plugin.json
-                  i.version = 2202; // 2.2.2: CPU
+                  i.version = 2203; // 2.2.3: skin only
                   i.isInstrument = true;
                   i.numInputs = 0;
                   i.numOutputs = 2;                               // silent: the notes leave through the MIDI port
@@ -2973,8 +2975,9 @@ jobs:
           GRID_CONTROLS = ("Rule", "Life Clock", "Scale", "Seed")
 
           # PLAY / SOUND pages: rows of four
-          ROWS_Y = (6, 120, 234, 348)
-          THEME_SLOT = (21, 470)                     # the Theme switch on SETTINGS, under the rows (no Q-Link)
+          ROWS_Y = (18, 129, 240, 351)                # 2.2.3: knob rings 26 px from the top and left, like the logo
+          SLOT_PITCH = 322                            # slots at 18 / 340 / 662 / 984
+          THEME_SLOT = (18, 470)                     # the Theme switch on SETTINGS, under the rows (no Q-Link)
           MIDI_LCD = (330, THEME_SLOT[1] + SEG_Y - 4, 380, LCD_H)   # MIDI port state, level with the Theme buttons
           MOD_LCD = ((gen_ui.SCREEN_W - 420) // 2, ROWS_Y[2] + 6, 420, LCD_H)   # the modulator's current offset, centred under the MOD rows
 
@@ -3006,10 +3009,10 @@ jobs:
                   row = [i for i in idx if i // 4 == r]
                   if not row:
                       continue
-                  total = len(row) * gen_ui.SLOT_W + (len(row) - 1) * GRID_GAP
+                  total = gen_ui.SLOT_W + (len(row) - 1) * SLOT_PITCH
                   x0 = (gen_ui.SCREEN_W - total) // 2
                   for j, i in enumerate(row):
-                      out.append((i, x0 + j * (gen_ui.SLOT_W + GRID_GAP), ROWS_Y[r]))
+                      out.append((i, x0 + j * SLOT_PITCH, ROWS_Y[r]))
               return out
 
 
@@ -3173,7 +3176,7 @@ jobs:
               for y in sorted({p[2] for p in pos}):
                   xs = [p[1] for p in pos if p[2] == y]
                   x, x2 = min(xs) - pad, max(xs) + gen_ui.SLOT_W + pad
-                  vpad = 3                               # the rows are 7 px apart: a 3 px rim keeps the rectangles apart
+                  vpad = 1                               # the rows are 4 px apart: a 1 px rim keeps the rectangles apart
                   rects.append(rect(max(x, 2), max(y - vpad, 2), min(x2, gen_ui.SCREEN_W - 2) - max(x, 2),
                                     gen_ui.SLOT_H + 2 * vpad - (max(y - vpad, 2) - (y - vpad))))
               return rects
