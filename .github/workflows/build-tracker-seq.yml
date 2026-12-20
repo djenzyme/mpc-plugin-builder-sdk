@@ -453,7 +453,7 @@ jobs:
           Shift + arrows / Page Up / Down move the cursor as without Shift. Works with Record on or off:
           - Shift + Left / Right: choose the column. Shift + Up / Down: change the value. Shift + Page Up / Down: bigger steps.
           - Shift + Delete: reset that value. Shift + Tab: the track to the left.
-          - Number pad: type the value. Note = MIDI number (60 = C-4), Len = rows (0 = Hold), Cond 2 then 4 = 2:4, Arp / Chord 3 then
+          - Number pad: type the value. Note = MIDI number (60 = C3), Len = rows (0 = Hold), Cond 2 then 4 = 2:4, Arp / Chord 3 then
             7 = 37. + and - change it by one, * swaps Timing between early and late, . resets, Enter goes on by Advance.
 
           ## Good to know
@@ -467,6 +467,7 @@ jobs:
           - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
             no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
             A note ends 8 ms before the next one on its track, so that a repeated pad is not given note off and note on at once.
+            Notes are named as on the MPC: pad A01, MIDI note 36, is C1 (it was C-2). Only the names change, not the notes.
             The display flips just after a note instead of on it, and redraws more gently while playing.
             A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
             a pattern paste. Slowing a track down while playing no longer silences it. The keys that edit step values (Shift + arrows, number pad) only work with
@@ -2085,7 +2086,7 @@ jobs:
                       case kKnob + 6: out = k ? "x" + std::to_string(kRetrig[k % kNumRetrig]) : "-"; return true;
                       case kKnob + 9: out = amountText(getInt(kKnob + 8), k); return true;
                       case kPattern: out = two(k); return true;
-                      case kOctave: out = "C-" + std::to_string(k); return true;
+                      case kOctave: out = noteName((k + 1) * 12); return true;
                       case kBendRange: out = "+/-" + std::to_string(kBends[k & 3]); return true;
                       case kPort: if (k > 4)                                 // while it plays: L = latest note, C = unevenest clock, in ms
                       {
@@ -3298,10 +3299,11 @@ jobs:
           const char* const kFxTag[kNumFx] = {"-", "ARP", "CHD", "SLU", "SLD", "VIB", "CUT", "RNN", "RNV", "RNO", "MOD", "FLT", "RES", "PAN", "VOL", "PRG"};
 
           inline std::string two(int v) { char b[16]; std::snprintf(b, sizeof(b), "%02d", v); return b; }
+          // As the MPC writes it: note 36 (pad A01) is C1, note 60 is C3, note 0 is C-2.
           inline std::string noteName(int n)
           {
-              static const char* const names[] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
-              return std::string(names[n % 12]) + std::to_string(n / 12 - 1);
+              static const char* const names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+              return std::string(names[n % 12]) + std::to_string(n / 12 - 2);
           }
           inline std::string amountText(int fx, int v)
           {
@@ -3671,7 +3673,10 @@ jobs:
                           for (int i : {v >> 4, v & 15}) if (i && n + i < 128) x.chord[x.chordNum++] = n + i;
                       const double length = c.len == kHold ? kNever : kLen[c.len % kNumLen] * row;
                       x.endAt = at + length;
-                      x.hit = 0; x.hits = 1; x.gate = std::max(length * 0.5, length - s.gap); x.hitGap = 0;
+                      x.hit = 0; x.hits = 1; 
+                      // a note that would last up to the next row ends a little before it; shorter ones keep their length
+                      x.gate = length < row ? std::min(length, std::max(length * 0.5, row - s.gap)) : std::max(length * 0.5, length - s.gap);
+                      x.hitGap = 0;
                       if (c.retrig)
                       {
                           // Evenly inside the row (and on through longer notes); never closer than a 1/128 note.
