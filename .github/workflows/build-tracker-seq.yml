@@ -51,7 +51,7 @@ jobs:
           {
             "name": "Tracker Seq",
             "manufacturer": "gltchsqnz",
-            "version": "1.3.0",
+            "version": "1.3.1",
             "format": "vst2",
             "kind": "instrument",
             "uid": "GTrk",
@@ -448,10 +448,12 @@ jobs:
           Q 2 W 3 E .. play notes from Octave. A = note off, Space = Record, arrows / Tab / Page Up / Down / Home / End move, Delete
           clears (with Record), - = change Octave, [ ] change Pattern, F1-F8 mute, Ctrl+C / V / Z copy, paste, undo. Keys are never stored.
 
-          Step values (the column being edited is lit on the STEP page; works with Record on or off):
+          Step values: press F9 for Step Edit, and again when done. While it is on, the column being edited is lit on the STEP page.
+          Tapping a step on PATTERN switches it off. While it is off the keys below do nothing, except that Shift + Tab still works and
+          Shift + arrows / Page Up / Down move the cursor as without Shift. Works with Record on or off:
           - Shift + Left / Right: choose the column. Shift + Up / Down: change the value. Shift + Page Up / Down: bigger steps.
           - Shift + Delete: reset that value. Shift + Tab: the track to the left.
-          - Number pad: type the value. Note = MIDI number (60 = C-4), Len = rows (0 = Hold), Cond 2 then 4 = 2:4, Arp / Chord 3 then
+          - Number pad: type the value. Note = MIDI number (60 = C3), Len = rows (0 = Hold), Cond 2 then 4 = 2:4, Arp / Chord 3 then
             7 = 37. + and - change it by one, * swaps Timing between early and late, . resets, Enter goes on by Advance.
 
           ## Good to know
@@ -462,6 +464,15 @@ jobs:
           - CPU: low; the screen is the heavy part, most of all with Follow = Scroll.
 
           ## Changes
+          - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
+            no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
+            A note ends 8 ms before the next one on its track, so that a repeated pad is not given note off and note on at once.
+            The text in the black panels on PATTERN and SETTINGS is centred.
+            Notes are named as on the MPC: pad A01, MIDI note 36, is C1 (it was C-2). Only the names change, not the notes.
+            The display flips just after a note instead of on it, and redraws more gently while playing.
+            A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
+            a pattern paste. Slowing a track down while playing no longer silences it. The keys that edit step values (Shift + arrows, number pad) only work with
+            Step Edit on (F9), so they cannot change the STEP page unseen from PATTERN.
           - 1.3.0: one MIDI port by default (less CPU), and only the ports in use are opened. Output reads Ch 9 - 16 with one port. Titles centred.
           - 1.2.0: Output per step: play another track's instrument, or one of eight extra ports (Out 9 - 16), shown in colour.
           - 1.1.0: Delay is now Timing, early as well as late (existing steps keep their delay). Step values can be edited from the
@@ -1283,7 +1294,13 @@ jobs:
           ROWS_Y = (18, 129, 240, 351)
           SLOT_PITCH = 322
           THEME_SLOT = (18, 470)
-          INFO = (330, THEME_SLOT[1] + SEG_Y - 4, 560, 48)         # SETTINGS: MIDI port and USB keyboard
+          INFO = (330, THEME_SLOT[1] + SEG_Y - 16, 560, 72)        # SETTINGS: MIDI port and USB keyboard, a half each
+          INFO_MID = (INFO[0] + 140, INFO[0] + 420)
+          # The MPC draws every label from the left, so what is centred in the black panels is a picture with a frame for each value.
+          # Only a keyboard's name can be any text: the plugin measures it and the label stands where it comes out centred.
+          MIDI_TEXT = ("OFF", "OPENING", "READY", "NO ALSA", "FAILED")
+          USB_TEXT = ("OFF", "IN ANOTHER COPY", "EXCL REFUSED", "UNPLUGGED", "NO INPUT DEVS", "LINUX ONLY")     # as UsbKeys::say
+          USB_STEP, USB_WIDE = 6, 45                               # as in UsbKeys.h
           KEY_Y = (262, 346)                                       # EDIT: two rows of six keys
 
           CAPTIONS = {}
@@ -1370,6 +1387,26 @@ jobs:
                                   remap=[("Data", handle(param))])
 
 
+          def strip(name, img, frames, param, box, gate=None):
+              """A film strip that shows only while the gate is open."""
+              data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", img), ("numFrames", frames),
+                                ("handleName", handle(param)))
+              return gen_ui.entry(name, "Image", data, rect(*box), "No", "Show", "Always", invalidating=[gate] if gate else None)
+
+
+          def info_entries():
+              cx, y, n = INFO_MID[0], INFO[1] + 35, len(MIDI_TEXT) + 1
+              e = [picture("midi %d" % i, "trk_midi_%d.png" % i, (cx - 100, y, 200, 28), gate("MIDI Show", i, n)) for i in range(n - 1)]
+              e.append(strip("midi late", "trk_late.png", 100, "Late Show", (cx - 64, y, 64, 28), gate("MIDI Show", n - 1, n)))
+              e.append(strip("midi clock", "trk_clock.png", 100, "Clock Show", (cx, y, 64, 28), gate("MIDI Show", n - 1, n)))
+              cx, n = INFO_MID[1], len(USB_TEXT) + USB_WIDE + 1
+              e += [picture("usb %d" % i, "trk_usb_%d.png" % i, (cx - 100, y, 200, 28), gate("USB Show", i, n)) for i in range(len(USB_TEXT))]
+              for b in range(1, USB_WIDE + 1):
+                  e.append(value("usb name %d" % b, "USB Keys", (cx - b * USB_STEP // 2, y - 4, b * USB_STEP + 12, 36), 22.0,
+                                 gate("USB Show", len(USB_TEXT) + b, n)))
+              return e
+
+
           def gate(param, i, n):
               return "IndexedEnabling/%d/%d/%s" % (i, n, handle(param))
 
@@ -1418,11 +1455,11 @@ jobs:
               for t in range(8):
                   e.append(button("mute %d" % t, "T%d Mute" % (t + 1), "trk_mute_%d.png" % t, "trk_head_%d.png" % t,
                                   (TX + t * TW - 1, MARGIN + 2, 122, 42)))
-              x, y = LCD[0] + 66, LCD[1]
-              e.append(value("lcd pattern", "Pattern", (x, y + 8, 60, 28), 24.0))
-              e.append(value("lcd rows", "Range", (x, y + 36, 60, 28), 21.0))
+              x, y = LCD[0], LCD[1]
+              e.append(strip("lcd pattern", "trk_lcd_pat.png", 16, "Pattern", (x, y + 8, 128, 26)))
+              e.append(strip("lcd rows", "trk_lcd_rows.png", 65, "Range", (x, y + 35, 128, 26)))
               for p in range(16):
-                  e.append(value("lcd length %d" % p, "P%d Length" % (p + 1), (x, y + 62, 60, 28), 21.0, gate("Pattern", p, 16)))
+                  e.append(strip("lcd length %d" % p, "trk_lcd_of.png", 64, "P%d Length" % (p + 1), (x, y + 62, 128, 26), gate("Pattern", p, 16)))
               return e
 
 
@@ -1491,8 +1528,7 @@ jobs:
               children += key_entries(page)
               if page.name == "SETTINGS":
                   children += themed_slot("Theme", "radio2", handle("Theme"), *THEME_SLOT)
-                  children.append(value("midi", "MIDI Port", (INFO[0] + 70, INFO[1] + 6, 110, 36), 22.0))
-                  children.append(value("usb", "USB Keys", (INFO[0] + 300, INFO[1] + 6, 250, 36), 22.0))
+                  children += info_entries()
               return gen_ui.component_definition([], children, style["background"])
 
 
@@ -1579,8 +1615,33 @@ jobs:
               blend_text(rows, key, int(round(cx - tw / 2.0)), int(round(cy - (top + bottom) / 2.0)) - base, colour, alpha_rows=alpha)
 
 
+          def text_strip(texts, w, h):
+              """White text centred on nothing, one frame under the other."""
+              out = []
+              for t in texts:
+                  rows = [bytearray(w * 4) for _ in range(h)]
+                  tw = text_size(txt("cap", t))[0]
+                  if tw > w:
+                      raise SystemExit('make_silver: "%s" is %d px wide, the panel has %d' % (t, tw, w))
+                  # all frames of a strip share one line, whatever letters they have
+                  top, bottom = ink_rows(txt("cap", "0"))
+                  blend_text(rows, txt("cap", t), int(round((w - tw) / 2.0)), int(round(h / 2.0 - (top + bottom) / 2.0)) - text_size(txt("cap", t))[2],
+                             PANEL_TEXT, alpha_rows=True)
+                  out += rows
+              return out
+
+
           def make_images(out):
               f = lambda n: os.path.join(out, n)
+              write_png_rgba(f("trk_lcd_pat.png"), 128, text_strip(["PAT %02d" % (p + 1) for p in range(16)], 128, 26))
+              write_png_rgba(f("trk_lcd_rows.png"), 128, text_strip(["ROWS %d-%d" % (max(0, k - 1), min(64, k + 14)) for k in range(65)], 128, 26))
+              write_png_rgba(f("trk_lcd_of.png"), 128, text_strip(["OF %d" % (n + 1) for n in range(64)], 128, 26))
+              for i, t in enumerate(MIDI_TEXT):
+                  write_png_rgba(f("trk_midi_%d.png" % i), 200, text_strip([t], 200, 28))
+              for i, t in enumerate(USB_TEXT):
+                  write_png_rgba(f("trk_usb_%d.png" % i), 200, text_strip([t], 200, 28))
+              for name, c in (("trk_late.png", "L"), ("trk_clock.png", "C")):
+                  write_png_rgba(f(name), 64, text_strip(["%s%d.%d" % (c, k // 10, k % 10) for k in range(100)], 64, 28))
               solid = lambda w, h, c: [bytearray(bytes(c) * w) for _ in range(h)]
               for name, w in (("trk_play.png", TW - 2), ("trk_play_wide.png", STEP[2] - 8)):
                   write_png_rgba(f(name), w, solid(w, RH - 1, PLAY_BLUE + (255,)))
@@ -1678,15 +1739,14 @@ jobs:
                       for t in range(1, 8):
                           fill_rows(rows, TX + t * TW - 5, line_y(0), 1, ROWS * RH, LINE + (255,))
                       dark_panel(rows, LCD)
-                      for i, name in enumerate(("PAT", "ROWS", "OF")):
-                          left_text(rows, txt("cap", name), LCD[0] + 10, LCD[1] + (22, 50, 76)[i], PANEL_TEXT)
                   else:
                       for name, x in SCOL:
                           left_text(rows, txt("cap", name), box[0] + x, MARGIN + 24, PANEL_TEXT)
               if page.name == "SETTINGS":
                   dark_panel(rows, INFO)
-                  left_text(rows, txt("cap", "MIDI"), INFO[0] + 18, INFO[1] + 24, PANEL_TEXT)
-                  left_text(rows, txt("cap", "USB KEYS"), INFO[0] + 204, INFO[1] + 24, PANEL_TEXT)
+                  for cx, name in zip(INFO_MID, ("MIDI", "USB KEYS")):
+                      centred(rows, txt("cap", name), cx, INFO[1] + 22, PANEL_TEXT)
+                  fill_rows(rows, INFO[0] + INFO[2] // 2, INFO[1] + 12, 1, INFO[3] - 24, LINE + (255,))
               if is_grid(page):                                    # the title in two lines beside or above the logo
                   draw_logo_only(rows, w, h)
                   # centred: between FILL and the logo on PATTERN, between the keys and the logo on the STEP pages
@@ -1794,6 +1854,8 @@ jobs:
 
           namespace {
           constexpr int kView = 16, kNumKnobs = 11, kNumKeys = 15, kCols = 8;
+          constexpr double kAhead = 0.015;                             // steps are worked out this many seconds before they are due
+          constexpr double kScreenLag = 0.010;
           enum
           {
               // set by presets
@@ -1812,7 +1874,8 @@ jobs:
               kKeyLit = kRowTaps + kView,                              // 1.0.1
               kField,                                                 // 1.1.0
               kOutKnob, kStepOut, kCellOut = kStepOut + kView,        // 1.2.0
-              kNumParams = kCellOut + kView * kTracks
+              kMidiShow = kCellOut + kView * kTracks, kLateShow, kClockShow, kKeysShow,     // 1.3.1: the centred readouts on SETTINGS
+              kNumParams
           };
           enum { kKeyPagePrev = 0, kKeyPageNext, kKeyCopy, kKeyPaste, kKeyClear, kKeyUndo, kKeyNoteUp, kKeyNoteDown, kKeyOctUp,
                  kKeyOctDown, kKeyRowUp, kKeyRowDown, kKeyDouble, kKeyTrack, kKeyOff };
@@ -1888,7 +1951,7 @@ jobs:
                   addParam(hidden(intParam("curtrack", "Cur Track", 0, kTracks - 1, 0)));
                   each(kTracks, "play%d", "Play %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kView, 0)); });
                   each(kView, "rowno%d", "Row No %d", [](auto i, auto n, int r) { return hidden(intParam(i, n, 0, kRows, r + 1)); });
-                  addParam(hidden(intParam("port", "MIDI Port", 0, 4, 0)));
+                  addParam(hidden(intParam("port", "MIDI Port", 0, 10004, 0)));
                   addParam(hidden(intParam("device", "USB Keys", 0, 99, 0)));
                   addParam(hidden(intParam("range", "Range", 0, kRows, 1)));
                   addParam(hidden(intParam("now", "Playing", 0, kPatterns, 0)));
@@ -1911,6 +1974,10 @@ jobs:
                   addParam(hidden(intParam("e_out", "Output", 0, kOuts, 0)));                   // where the step goes: 0 = its own track
                   each(kView, "so%d", "S Out %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kOuts, 0)); });
                   each(kView * kTracks, "co%d", "C Out %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kOuts, 0)); });
+                  addParam(hidden(intParam("midi_show", "MIDI Show", 0, 5, 0)));                // the port's state; 5 = the two numbers below
+                  addParam(hidden(intParam("late_show", "Late Show", 0, 99, 0)));               // tenths of a ms
+                  addParam(hidden(intParam("clock_show", "Clock Show", 0, 99, 0)));
+                  addParam(hidden(intParam("keys_show", "USB Show", 0, UsbKeys::kFixed + UsbKeys::kWide, 0)));
 
                   preset("Init", 0, {});
                   preset("House Grid", 1, {});
@@ -1920,7 +1987,6 @@ jobs:
                   preset("Arp Slides", 5, {{kPatLen, 32}});
                   std::memset(audition_, 0, sizeof(audition_));
                   std::memset(keyNote_, 0, sizeof(keyNote_));
-                  for (double& d : sentAt_) d = -1e9;
                   for (float& f : shown_) f = -1;
               }
 
@@ -1928,7 +1994,7 @@ jobs:
               {
                   PluginInfo i;
                   i.name = "Tracker Seq"; i.vendor = "gltchsqnz"; i.uniqueId = MPC_FOURCC('G', 'T', 'r', 'k');
-                  i.version = 1300; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
+                  i.version = 1310; i.isInstrument = true; i.numInputs = 0; i.numOutputs = 2; i.tailSamples = 1;
                   return i;
               }
 
@@ -1949,7 +2015,7 @@ jobs:
                   else if (loaded) loadDemo(getInt(kDemo));
                   resync();
                   blocked_.store(false, std::memory_order_release);
-                  estNs_ = 0;
+                  estNs_ = 0; offNs_ = 0;
                   if (!loaded && !chunk) return;                    // a plain resume keeps everything
                   undoNum_ = 0; undoCell_ = -1;
                   row_ = track_ = top_ = 0; browse_ = false; lit_ = 0;
@@ -1994,9 +2060,12 @@ jobs:
                   const int n = ctx.numFrames;
                   keys_.want(getInt(kKeyboard) > 0, getInt(kExclusive) > 0);
                   const double perSample = 1.0e9 / ctx.sampleRate;
-                  // when this block starts to play, smoothed against the wobble of the callback
-                  const double now = (double)monoNs();
-                  if (estNs_ == 0 || std::fabs(now - estNs_) > 2.0e7) estNs_ = now; else estNs_ += (now - estNs_) * 0.01;
+                  // when this block starts to play, smoothed against the wobble of the callback. A hiccup is ridden out (the blocks
+                  // catch up afterwards); only a clock that stays away for 0.2 s, or is far off, is taken as a new one
+                  const double now = (double)monoNs(), off = now - estNs_;
+                  offNs_ = std::fabs(off) > 2.0e7 ? offNs_ + n * perSample : 0;
+                  if (estNs_ == 0 || std::fabs(off) > 2.5e8 || offNs_ > 2.0e8) { estNs_ = now; offNs_ = 0; }
+                  else estNs_ += std::min(2.0e6, std::max(-2.0e6, off)) * std::min(1.0, n / 12800.0);
                   const double blockNs = estNs_ + n * perSample;
                   estNs_ += n * perSample;
 
@@ -2014,27 +2083,35 @@ jobs:
                   const bool go = withMpc || getInt(kRun) == 1;
                   if (go)
                   {
-                      if (withMpc != wasMpc_ && player_.playing()) player_.stop(clock_);  // the MPC took over, or let go
+                      if (withMpc != wasMpc_ && player_.playing()) player_.stop(front_);  // the MPC took over, or let go
                       if (withMpc) free_ = tp.ppqPos;
                       else if (!player_.playing()) free_ = 0;
-                      player_.block(clock_, n, free_, per);
+                      if (!player_.playing()) { front_ = clock_; midi_.clearLate(); }
+                      // The player works ahead of the sound, up to front_, so that a hiccup of the MPC does not make a step late. Not
+                      // with Seq Loop = Restart: there the steps just after a loop point are only known once it has been passed.
+                      const int ahead = player_.s.restart ? 0 : (int)(kAhead * ctx.sampleRate);
+                      const int todo = (int)(clock_ + n + ahead - front_);
+                      if (todo > 0)
+                      {
+                          player_.block(front_, todo, free_ + (front_ - clock_) * per, per, n);
+                          front_ += todo;
+                      }
+                      // The screen follows a moment after the sound, so that the MPC draws a page flip between two notes, not on one.
+                      player_.look(clock_ - kScreenLag * ctx.sampleRate);
+                      clockMs_ = player_.clockError() / per / ctx.sampleRate * 1000.0;
                       free_ += n * per;
                   }
-                  else if (player_.playing()) player_.stop(clock_);
+                  else if (player_.playing()) player_.stop(front_);
                   wasMpc_ = withMpc;
                   if (go != wasGoing_) { wasGoing_ = go; browse_ = false; }
 
+                  send(0, blockNs, perSample, stepNs_);
+                  const int live = player_.numOut;
                   for (int i = 0; i < ctx.numMidiEvents; ++i) midiIn(ctx.midi[i]);
                   for (int k = keys_.pop(); k != 0; k = keys_.pop()) usbKey(k < 0 ? -k : k, k > 0);
 
-                  // all that leaves in this block, in the order of time
-                  Out* o = player_.out;
-                  std::stable_sort(o, o + player_.numOut, Order());
-                  for (int i = 0; i < player_.numOut; ++i)
-                  {
-                      if ((o[i].status & 0xF0) == 0x90) sentAt_[o[i].d1 & 127] = o[i].at;
-                      midi_.push((uint64_t)(blockNs + (o[i].at - clock_) * perSample), o[i].port, o[i].status, o[i].d1, o[i].d2);
-                  }
+                  send(live, blockNs, perSample, liveNs_);
+                  midi_.flush();
 
                   clock_ += n;
                   knobGuard_ = std::max(0, knobGuard_ - n);
@@ -2064,9 +2141,14 @@ jobs:
                       case kKnob + 6: out = k ? "x" + std::to_string(kRetrig[k % kNumRetrig]) : "-"; return true;
                       case kKnob + 9: out = amountText(getInt(kKnob + 8), k); return true;
                       case kPattern: out = two(k); return true;
-                      case kOctave: out = "C-" + std::to_string(k); return true;
+                      case kOctave: out = noteName((k + 1) * 12); return true;
                       case kBendRange: out = "+/-" + std::to_string(kBends[k & 3]); return true;
-                      case kPort: { static const char* const s[] = {"Off", "Opening", "Ready", "No ALSA", "Failed"}; out = s[k < 0 || k > 4 ? 0 : k]; return true; }
+                      case kPort: if (k > 4)                                 // while it plays: L = latest note, C = unevenest clock, in ms
+                      {
+                          char b[32]; std::snprintf(b, sizeof(b), "L%.1f C%.1f", (k - 5) / 100 / 10.0, (k - 5) % 100 / 10.0);
+                          out = b; return true;
+                      }
+                      { static const char* const s[] = {"Off", "Opening", "Ready", "No ALSA", "Failed"}; out = s[k < 0 || k > 4 ? 0 : k]; return true; }
                       case kDevice: out = keys_.text(); return true;
                       case kRange: out = std::to_string(std::max(0, k - 1)) + "-" + std::to_string(std::min(kRows, k + 14)); return true;
                       case kNowPlaying: out = k ? two(k) : "-"; return true;
@@ -2077,6 +2159,27 @@ jobs:
           private:
               // Only by time: what one track does at the same instant is already in the right order (note off, then on).
               struct Order { bool operator()(const Out& a, const Out& b) const { return a.at < b.at; } };
+
+              // What was added to player_.out since number first leaves, in the order of time. last: one source never goes back in time,
+              // even when the estimate of the block's time moves a little.
+              void send(int first, double blockNs, double perSample, double& last)
+              {
+                  Out* o = player_.out;
+                  std::stable_sort(o + first, o + player_.numOut, Order());
+                  for (int i = first; i < player_.numOut; ++i)
+                  {
+                      if ((o[i].status & 0xF0) == 0x90) { echo_[echoPos_] = Echo{o[i].at, o[i].d1, o[i].d2}; echoPos_ = (echoPos_ + 1) % kEcho; }
+                      last = std::max(last, blockNs + (o[i].at - clock_) * perSample);
+                      midi_.push((uint64_t)last, o[i].port, o[i].status, o[i].d1, o[i].d2);
+                  }
+              }
+              // Did this note come from here? Each note sent can come back once, within 40 ms, as it was sent.
+              bool isEcho(int note, int vel, double at)
+              {
+                  for (Echo& e : echo_)
+                      if (e.note == note && e.vel == vel && at - e.at > -fs_ * 0.002 && at - e.at < fs_ * 0.04) { e.note = -1; return true; }
+                  return false;
+              }
 
               static int knobParam(int i) { return i < 10 ? kKnob + i : kOutKnob; }
               int getInt(int i) const { return (int)std::lround(get(i)); }
@@ -2156,6 +2259,8 @@ jobs:
                   undoPos_ = (undoPos_ + 1) % kUndo;
                   undo_[undoPos_] = pat_[editPat()];
                   undoPat_[undoPos_] = editPat();
+                  undoLen_[undoPos_] = patLen();
+                  undoLength_[undoPos_] = false;
                   undoNum_ = std::min(kUndo, undoNum_ + 1);
               }
               int cellId() const { return (editPat() * kRows + row_) * kTracks + track_; }
@@ -2216,7 +2321,7 @@ jobs:
                   if (e.isNoteOn())
                   {
                       // If this track listens to its own ports, what comes back must not go round again.
-                      if (at - sentAt_[e.note() & 127] < fs_ * 0.04) return;
+                      if (isEcho(e.note(), e.velocity(), at)) return;
                       play(e.note(), e.velocity(), at);
                   }
                   else if (e.isNoteOff()) playOff(e.note(), at);
@@ -2238,6 +2343,7 @@ jobs:
                       if (code == 46) action(kKeyCopy); else if (code == 47) action(kKeyPaste); else if (code == 44) action(kKeyUndo);
                       return;
                   }
+                  if (code == 67) { stepEdit_ = !stepEdit_; typed_ = -1; return; }             // F9
                   if (stepKey(code)) return;
                   // tracker layout by key position: Z S X D C .. is one octave, Q 2 W 3 E .. the next
                   static const int lo[] = {44, 31, 45, 32, 46, 47, 34, 48, 35, 49, 36, 50};
@@ -2272,10 +2378,19 @@ jobs:
               }
 
               // ---- the step knobs from the keyboard: Shift + arrows, and the number pad ---------------------------------------
+              // Only with Step Edit on (F9): a plugin is not told which page is shown, and on PATTERN these keys would change the
+              // STEP page unseen. With it off Shift is ignored, so that a Shift held by accident still moves the cursor.
               bool stepKey(int code)
               {
                   static const int big[kNumKnobs] = {12, 10, 4, 6, 8, 10, 2, 1, 4, 16, 4};
                   static const int pad[] = {82, 79, 80, 81, 75, 76, 77, 71, 72, 73};          // number pad 0 - 9
+                  if (!stepEdit_)
+                  {
+                      if (shift_ && code == 15) { moveTo(row_, track_ - 1); return true; }                    // Shift + Tab
+                      if (shift_ && (code == 111 || code == 14)) return true;                                 // never the whole step
+                      for (int p : pad) if (p == code) return true;
+                      return code == 78 || code == 74 || code == 83 || code == 55 || code == 96;
+                  }
                   if (shift_) switch (code)
                   {
                       case 105: field_ = (field_ + kNumKnobs - 1) % kNumKnobs; typed_ = -1; return true;
@@ -2402,7 +2517,7 @@ jobs:
                           remember(-1);
                           if (clipScope_ == 0) { p.c[row_][track_] = clip_.c[clipRow_][clipTrack_]; moveTo(row_ + getInt(kAdvance), track_); }
                           else if (clipScope_ == 1) for (int r = 0; r < kRows; ++r) p.c[r][track_] = clip_.c[r][clipTrack_];
-                          else { p = clip_; write(kPatLen + editPat(), (float)clipLen_); }
+                          else { undoLength_[undoPos_] = true; p = clip_; write(kPatLen + editPat(), (float)clipLen_); }
                           break;
                       case kKeyClear:
                           remember(-1);
@@ -2410,6 +2525,7 @@ jobs:
                       case kKeyUndo:
                           if (undoNum_ == 0) break;
                           pat_[undoPat_[undoPos_]] = undo_[undoPos_];
+                          if (undoLength_[undoPos_]) write(kPatLen + undoPat_[undoPos_], (float)undoLen_[undoPos_]);
                           undoPos_ = (undoPos_ + kUndo - 1) % kUndo; --undoNum_; undoCell_ = -1;
                           break;
                       case kKeyNoteUp: transpose(1); break;
@@ -2421,6 +2537,7 @@ jobs:
                       case kKeyDouble:                                // twice as long, the second half a copy of the first
                           if (len * 2 > kRows) break;
                           remember(-1);
+                          undoLength_[undoPos_] = true;                   // Undo puts the length back as well
                           for (int r = 0; r < len; ++r) for (int t = 0; t < kTracks; ++t) p.c[r + len][t] = p.c[r][t];
                           write(kPatLen + editPat(), (float)(len * 2));
                           break;
@@ -2453,6 +2570,7 @@ jobs:
                       const int r = i < kView * kTracks ? i / kTracks : i - kView * kTracks;
                       const int row = windowRow(r);
                       if (row < 0) continue;
+                      if (i < kView * kTracks) stepEdit_ = false;             // a cell of PATTERN: that page is shown
                       const int keep = top_;
                       moveTo(row, i < kView * kTracks ? i % kTracks : track_);
                       top_ = keep;
@@ -2522,15 +2640,13 @@ jobs:
                   if (portMode_ < 0) portMode_ = one;
                   midi_.enable(true, portMode_ == 1);
                   if (one == portMode_) return;
-                  player_.releaseAll(clock_);                          // through the ports that are about to go
-                  for (int n = 0; n < 128; ++n) playOff(n, clock_);
-                  for (int i = 0; i < player_.numOut; ++i)
-                  {
-                      const Out& o = player_.out[i];
-                      midi_.push((uint64_t)blockNs, o.port, o.status, o.d1, o.d2);
-                  }
+                  const double at = player_.playing() ? std::max(clock_, front_) : clock_;       // after the steps already sent ahead
+                  player_.releaseAll(at);                              // through the ports that are about to go
+                  for (int n = 0; n < 128; ++n) playOff(n, at);
+                  send(0, blockNs, 1.0e9 / fs_, stepNs_);
+                  liveNs_ = std::max(liveNs_, stepNs_);
                   player_.numOut = 0;
-                  if (!midi_.setMode((uint64_t)blockNs, one == 1)) return;     // full: again in the next block
+                  if (!midi_.setMode((uint64_t)std::max(stepNs_, blockNs + (at - clock_) * 1.0e9 / fs_), one == 1)) return;     // full: again in the next block
                   portMode_ = one;
                   shown_[kOutKnob] = -1;                               // Ch 9 - 16 or Out 9 - 16
               }
@@ -2549,6 +2665,7 @@ jobs:
                       s.transpose[t] = getInt(kTranspose + t);
                       s.mute[t] = getInt(kMute + t) > 0;
                   }
+                  s.gap = fs_ * 0.008;
                   s.fill = getInt(kFillOn) > 0;
                   s.changeNow = getInt(kChange) == 1;
                   s.restart = getInt(kSeqLoop) == 1;
@@ -2575,7 +2692,7 @@ jobs:
               void refresh()                                           // every 256 samples
               {
                   report(kKeyLit, (float)lit_);
-                  report(kField, getInt(kKeyboard) ? (float)(field_ + 1) : 0.0f);
+                  report(kField, getInt(kKeyboard) && stepEdit_ ? (float)(field_ + 1) : 0.0f);
                   const int len = patLen(), ep = editPat();
                   const bool here = player_.playing() && player_.current() == ep;
                   if (following())
@@ -2585,7 +2702,7 @@ jobs:
                   }
                   else if (top_ % kView || top_ >= len) top_ = std::min(top_, len - 1) / kView * kView;
 
-                  int rows[kView], left = 16;
+                  int rows[kView], left = player_.playing() ? 4 : 16;             // a few at a time while notes play, so drawing stays even
                   for (int r = 0; r < kView; ++r) rows[r] = windowRow(r);
                   auto line = [&](int row) { for (int r = 0; r < kView; ++r) if (rows[r] == row && row >= 0) return r + 1; return 0; };
 
@@ -2649,23 +2766,36 @@ jobs:
                   }
                   if (++slow_ < (int)(fs_ / 2560.0)) return;
                   slow_ = 0;
-                  report(kPort, (float)midi_.state());
+                  const auto tenths = [](double ms) { return std::min(99, (int)std::lround(ms * 10)); };
+                  const bool ready = midi_.state() == AlsaMidiOut::kReady;
+                  if (ready && player_.playing()) timing_ = 5 + tenths(midi_.lateMs()) * 100 + tenths(clockMs_);     // stays after Stop
+                  report(kPort, (float)(ready && timing_ ? timing_ : (int)midi_.state()));
                   report(kDevice, (float)keys_.version());
+                  const bool times = ready && timing_;
+                  report(kMidiShow, times ? 5.0f : (float)midi_.state());
+                  if (times) { report(kLateShow, (float)((timing_ - 5) / 100)); report(kClockShow, (float)((timing_ - 5) % 100)); }
+                  report(kKeysShow, (float)keys_.place());
                   report(kNowPlaying, player_.playing() ? (float)(player_.current() + 1) : 0.0f);
               }
 
               static constexpr int kUndo = 16;
               Pattern pat_[kPatterns], stage_[kPatterns], clip_, undo_[kUndo];
+              int undoLen_[kUndo] = {}; bool undoLength_[kUndo] = {};
               int undoPat_[kUndo] = {}, undoPos_ = 0, undoNum_ = 0, undoCell_ = -1;
               int clipScope_ = -1, clipRow_ = 0, clipTrack_ = 0, clipLen_ = 16;
               Player player_;
               AlsaMidiOut midi_;
               UsbKeys keys_;
               std::atomic<bool> loaded_{false}, staged_{false}, blocked_{false};
-              double fs_ = 44100.0, clock_ = 0, estNs_ = 0, free_ = 0, sentAt_[128];
+              double fs_ = 44100.0, clock_ = 0, estNs_ = 0, free_ = 0, offNs_ = 0;
+              double front_ = 0, stepNs_ = 0, liveNs_ = 0, clockMs_ = 0;   // front_: the steps are worked out up to this sample
+              struct Echo { double at = -1e9; int note = -1, vel = 0; };
+              static constexpr int kEcho = 64;
+              Echo echo_[kEcho];
+              int echoPos_ = 0, timing_ = 0;
               double typedTime_ = 0;
               int field_ = 0, typed_ = -1, typedAt_ = -1;              // the column the keyboard edits, the number being typed
-              bool wasMpc_ = false, wasGoing_ = false, browse_ = false, ctrl_ = false, shift_ = false;
+              bool wasMpc_ = false, wasGoing_ = false, browse_ = false, stepEdit_ = false, ctrl_ = false, shift_ = false;
               int row_ = 0, track_ = 0, top_ = 0, lastNote_ = 62, lastPattern_ = 1;
               uint16_t audition_[128];
               uint8_t keyNote_[256];
@@ -2694,15 +2824,20 @@ jobs:
           // Threads: the audio thread only pushes events into a lock-free ring (time-stamped with CLOCK_MONOTONIC);
           // a sender thread owns the ALSA handle, opens it, and sends each event when its time comes.
           // 1.1.2 (Arp Seq): the sender thread no longer polls every millisecond. With nothing queued it sleeps on a futex
-          // until push() / enable() / stop() wakes it; with an event queued it sleeps until that event is due.
+          // until flush() / enable() / stop() wakes it; with an event queued it sleeps until that event is due.
+          // 1.3.1: events may be queued well ahead and out of order (a pad played now, between steps queued earlier): the sender
+          // sorts them by time. It asks for real-time priority, below the audio's, and goes on without it if that is refused.
 
           #pragma once
+          #include <algorithm>
           #include <atomic>
           #include <cstdint>
           #include <cstring>
           #include <cstdio>
           #include <thread>
           #include <dlfcn.h>
+          #include <pthread.h>
+          #include <sched.h>
           #include <time.h>
           #include <unistd.h>
           #include <sys/syscall.h>
@@ -2762,9 +2897,13 @@ jobs:
                   Ev& e = ring_[w % kRing];
                   e.due = dueNs; e.port = port; e.status = status; e.d1 = d1; e.d2 = d2;
                   write_.store(w + 1, std::memory_order_release);
-                  wake(false);                                               // a syscall only if the sender is asleep
                   return true;
               }
+              void flush() { wake(false); }                                  // after the block's events: a syscall only if the sender is asleep
+
+              // The latest a note has left after its time, in ms, since clearLate().
+              float lateMs() const { return (float)lateMax_.load(std::memory_order_relaxed) / 1000.0f; }
+              void clearLate() { lateMax_.store(0, std::memory_order_relaxed); }
 
           private:
               struct Ev { uint64_t due; uint8_t port, status, d1, d2; };
@@ -2785,8 +2924,11 @@ jobs:
 
               bool needsOpen() const { return wanted_.load(std::memory_order_relaxed) && !seq_ && state_.load() == kOff; }
 
-              // Nothing queued: sleep until woken (no timeout, so no timespec ABI questions on 32-bit ARM).
-              void idleWait()
+              // The kernel's own timespec for SYS_futex: two longs on 32 and 64 bit, whatever time_t is in this libc.
+              struct KernelTime { long sec, nsec; };
+
+              // Sleep until woken, or until ns have passed (0 = no limit).
+              void idleWait(uint64_t ns)
               {
           #ifdef TKS_FUTEX
                   const uint32_t w = word_.load(std::memory_order_acquire);
@@ -2794,10 +2936,13 @@ jobs:
                   std::atomic_thread_fence(std::memory_order_seq_cst);
                   if (running_.load() && read_.load(std::memory_order_relaxed) == write_.load(std::memory_order_acquire)
                       && !needsOpen())
-                      syscall(SYS_futex, reinterpret_cast<uint32_t*>(&word_), FUTEX_WAIT_PRIVATE, w, nullptr, nullptr, 0);
+                  {
+                      KernelTime limit{(long)(ns / 1000000000ull), (long)(ns % 1000000000ull)};
+                      syscall(SYS_futex, reinterpret_cast<uint32_t*>(&word_), FUTEX_WAIT_PRIVATE, w, ns ? &limit : nullptr, nullptr, 0);
+                  }
                   sleeping_.store(false, std::memory_order_relaxed);
           #else
-                  sleepNs(1000000);                                          // no futex: poll every millisecond as before
+                  sleepNs(ns && ns < 1000000 ? ns : 1000000);                // no futex: poll every millisecond as before
           #endif
               }
 
@@ -2927,35 +3072,62 @@ jobs:
                   send_(seq_, &ev);
               }
 
+              // Ring -> wait_, kept with the event due first at the end; at the same time, first come first served.
+              void collect()
+              {
+                  uint32_t r = read_.load(std::memory_order_relaxed);
+                  while (waiting_ < (int)kRing && r != write_.load(std::memory_order_acquire))
+                  {
+                      const Ev e = ring_[r % kRing];
+                      read_.store(++r, std::memory_order_release);
+                      int i = waiting_++;
+                      for (; i > 0 && wait_[i - 1].due <= e.due; --i) wait_[i] = wait_[i - 1];
+                      wait_[i] = e;
+                  }
+              }
+
               void main()
               {
+                  sched_param sp{};
+                  sp.sched_priority = 2;                                     // real time, but the lowest: never in the audio's way
+                  pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
                   while (running_.load())
                   {
                       if (needsOpen()) open();
-                      uint64_t now = monoNs();
-                      uint32_t r = read_.load(std::memory_order_relaxed);
                       uint64_t wait = 0;
-                      while (r != write_.load(std::memory_order_acquire))
+                      for (collect(); waiting_ > 0; collect())
                       {
-                          const Ev& e = ring_[r % kRing];
+                          const uint64_t now = monoNs();
+                          const Ev e = wait_[waiting_ - 1];
                           if (e.due > now + 30000ull) { wait = e.due - now; break; }                // not yet
+                          --waiting_;
                           if (e.status == kModeEvent) { if (seq_ && !setPorts(e.d1 != 0)) state_.store(kFailed); }
-                          else if (seq_) sendNow(e);
-                          read_.store(++r, std::memory_order_release);
-                          now = monoNs();
+                          else if (seq_)
+                          {
+                              sendNow(e);
+                              if ((e.status & 0xF0) == 0x90)
+                              {
+                                  const uint64_t t = monoNs();
+                                  const uint32_t late = t > e.due ? (uint32_t)std::min<uint64_t>((t - e.due) / 1000ull, 1000000) : 0;
+                                  if (late > lateMax_.load(std::memory_order_relaxed)) lateMax_.store(late, std::memory_order_relaxed);
+                              }
+                          }
                       }
-                      if (wait) sleepNs(wait < 20000000ull ? wait : 20000000ull);   // until the next event is due
-                      else idleWait();
+                      idleWait(wait);                                        // until the next event is due, or something new comes
                   }
                   // send what is left (the note offs queued when the plugin closed), then close
-                  uint32_t r = read_.load();
-                  while (seq_ && r != write_.load()) { if (ring_[r % kRing].status != kModeEvent) sendNow(ring_[r % kRing]); ++r; }
-                  read_.store(r);
+                  for (collect(); waiting_ > 0; collect())
+                  {
+                      const Ev e = wait_[--waiting_];
+                      if (seq_ && e.status != kModeEvent) sendNow(e);
+                  }
                   if (seq_) { close_(seq_); seq_ = nullptr; }
                   if (lib_) { dlclose(lib_); lib_ = nullptr; }
               }
 
-              Ev ring_[kRing];
+              Ev ring_[kRing], wait_[kRing];                                 // wait_: the sender thread's own
+              int waiting_ = 0;
+              std::atomic<uint32_t> lateMax_{0};                             // microseconds
               std::atomic<uint32_t> write_{0}, read_{0};
               std::atomic<bool> running_{false}, wanted_{false}, sleeping_{false}, first_{true};
               std::atomic<uint32_t> word_{0};                                // the futex word
@@ -2985,6 +3157,7 @@ jobs:
           // Enter count as keyboards, so the MPC's own panel is left alone. Exclusive uses EVIOCGRAB and is always released
           // when it is switched off, the keyboard is closed or the plugin goes away. Keys are never written to a file.
           #pragma once
+          #include <algorithm>
           #include <atomic>
           #include <cerrno>
           #include <cstdint>
@@ -3016,6 +3189,10 @@ jobs:
               void want(bool on, bool grab) { on_.store(on, std::memory_order_relaxed); grab_.store(grab, std::memory_order_relaxed); }
               int version() const { return version_.load(std::memory_order_relaxed); }      // changes with the text
               std::string text() const { std::lock_guard<std::mutex> l(m_); return text_; }  // not for the audio thread
+              // How the SETTINGS page shows the text: 0 .. kFixed - 1 = a centred picture; above, kFixed + the width in kStep pixels, so that
+              // the skin can put the label where it is centred (the MPC draws every label from the left).
+              static constexpr int kFixed = 6, kStep = 6, kWide = 45;
+              int place() const { return place_.load(std::memory_order_relaxed); }
               // Audio thread: next key, + for down and - for up; 0 = none.
               int pop()
               {
@@ -3029,11 +3206,27 @@ jobs:
           private:
               // held down, these go on: arrows, Page Up / Down, number pad - +
               static bool repeats(int c) { return c == 103 || c == 108 || c == 105 || c == 106 || c == 104 || c == 109 || c == 74 || c == 78; }
+              // Titillium Web SemiBold at height 22 on the MPC: 22 px from ascender to descender, 1521 units
+              static double width(const std::string& t)
+              {
+                  static const short adv[95] = {
+                  220, 266, 395, 560, 560, 560, 696, 225, 289, 289, 423, 560, 246, 421, 239, 443, 560, 560, 560, 560, 560, 560, 560, 560,
+                  560, 560, 239, 266, 560, 560, 560, 441, 975, 599, 612, 544, 641, 553, 529, 613, 676, 269, 296, 583, 475, 850, 686, 656,
+                  591, 656, 618, 543, 526, 650, 594, 911, 564, 549, 534, 344, 471, 344, 560, 625, 254, 507, 536, 442, 540, 508, 346, 525,
+                  546, 241, 242, 499, 253, 838, 546, 530, 537, 535, 361, 469, 358, 543, 491, 768, 464, 492, 454, 357, 252, 357, 560};
+                  double w = 0;
+                  for (unsigned char c : t) w += c >= 32 && c < 127 ? adv[c - 32] : 550;
+                  return w * 22.0 / 1521.0;
+              }
               void say(const std::string& t)
               {
                   std::lock_guard<std::mutex> l(m_);
                   if (t == text_) return;
                   text_ = t;
+                  static const char* const fixed[kFixed] = {"Off", "In another copy", "Excl refused", "Unplugged", "No input devs", "Linux only"};
+                  int p = kFixed + std::min(kWide, (int)(width(t) / kStep + 0.5));
+                  for (int i = 0; i < kFixed; ++i) if (t == fixed[i]) p = i;
+                  place_.store(p);
                   version_.store(version_.load() % 99 + 1);
               }
               void push(int k)
@@ -3117,6 +3310,7 @@ jobs:
               std::thread thread_;
               std::atomic<bool> running_{false}, on_{false}, grab_{false};
               std::atomic<int> version_{0};
+              std::atomic<int> place_{0};
               mutable std::mutex m_;
               std::string text_ = "Off";
               bool held_[256] = {};
@@ -3186,10 +3380,11 @@ jobs:
           const char* const kFxTag[kNumFx] = {"-", "ARP", "CHD", "SLU", "SLD", "VIB", "CUT", "RNN", "RNV", "RNO", "MOD", "FLT", "RES", "PAN", "VOL", "PRG"};
 
           inline std::string two(int v) { char b[16]; std::snprintf(b, sizeof(b), "%02d", v); return b; }
+          // As the MPC writes it: note 36 (pad A01) is C1, note 60 is C3, note 0 is C-2.
           inline std::string noteName(int n)
           {
-              static const char* const names[] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
-              return std::string(names[n % 12]) + std::to_string(n / 12 - 1);
+              static const char* const names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+              return std::string(names[n % 12]) + std::to_string(n / 12 - 2);
           }
           inline std::string amountText(int fx, int v)
           {
@@ -3269,6 +3464,7 @@ jobs:
               int channel[kTracks], transpose[kTracks];
               bool mute[kTracks];
               bool fill = false, changeNow = false, restart = false, onePort = false;
+              double gap = 353;                  // samples of silence before a new note (8 ms), see early()
               int bendRange = 2, wanted = 0;     // wanted: the Pattern knob
           };
 
@@ -3288,9 +3484,11 @@ jobs:
               int trackLen(int t) const { return s.len[t] > 0 ? s.len[t] : s.patLen[cur_]; }
               int playRow(int t) const                          // by the clock, not by what has fired: early steps fire ahead of it
               {
-                  const double q = (view_ - anchor_) * s.speed[t];
-                  return playing_ && q > -1e-6 ? (int)((long long)(q + 1e-6) % trackLen(t)) : -1;
+                  const double q = std::max(0.0, (view_ - anchor_) * s.speed[t]);
+                  return playing_ ? (int)((long long)(q + 1e-6) % trackLen(t)) : -1;
               }
+              // The screen shows the song at sample at: what is heard, not what is being worked out ahead.
+              void look(double at) { view_ = warp((pos0_ + (at - t0_) * per_) / s.rowPpq); }
               // port << 4 | channel. out: 0 = track t itself, 1 - 8 = another track's output, 9 - 16 = the extra outputs
               int dest(int t, int out = 0) const
               {
@@ -3306,32 +3504,61 @@ jobs:
 
               void stop(double at)
               {
-                  if (playing_) for (int t = 0; t < kTracks; ++t) { release(t, at); bend(t, at, 0); tr_[t] = Track(); }
+                  if (playing_) { for (int t = 0; t < kTracks; ++t) { release(t, at); bend(t, at, 0); tr_[t] = Track(); } notBefore_ = at; }
                   playing_ = false;
                   cur_ = s.wanted;
               }
 
-              // One block: n samples from absolute sample t0; ppq = song position at its start.
-              void block(double t0, int n, double ppq, double ppqPerSample)
+              // How far the host's song position was from the steady one (in quarter notes), the worst since play began.
+              double clockError() const { return clockError_; }
+
+              // One block: n samples from absolute sample t0; ppq = song position at its start. slack: how many samples before t0
+              // can still be heard on time (a song that starts inside a block).
+              // 1.3.1: the host's position is followed, not copied. Small differences are evened out over about 0.15 s, so a position
+              // that comes in coarse steps or a block late neither moves a step nor jumps over one; a real jump is taken at once.
+              void block(double t0, int n, double ppq, double ppqPerSample, int slack = -1)
               {
+                  if (slack < 0) slack = n;
                   per_ = ppqPerSample;
                   late_ = 0;
+                  bool jump = false;
                   if (!playing_)
                   {
                       playing_ = true; offset_ = 0; anchor_ = 0; cur_ = s.wanted;
                       for (Track& x : tr_) x = Track();
-                      late_ = n; begin_ = t0;
+                      late_ = slack; begin_ = t0; clockError_ = 0; jump = true;
                   }
-                  else if (std::fabs(ppq - expect_) > s.rowPpq * 0.05)        // the song looped or was moved
+                  else if (std::fabs(ppq - expect_) > s.rowPpq * 0.25)        // the song looped or was moved
                   {
-                      if (s.restart) { offset_ = 0; anchor_ = 0; cur_ = s.wanted; rewind(); late_ = n; begin_ = t0; }
-                      else offset_ += std::round((expect_ - ppq) / s.rowPpq) * s.rowPpq;
+                      jump = true;
+                      if (s.restart) { offset_ = 0; anchor_ = 0; cur_ = s.wanted; rewind(); late_ = slack; begin_ = t0; }
+                      else
+                      {
+                          // whole rows at once; what is left over is evened out like any other difference
+                          const double rows = std::round((expect_ - ppq) / s.rowPpq) * s.rowPpq, err = ppq + rows - expect_;
+                          offset_ += rows;
+                          clockError_ = std::max(clockError_, std::fabs(err));
+                          if (rows != 0) ppq -= err * (1.0 - std::min(1.0, n / 6600.0));     // less than a row: taken as it is
+                      }
+                  }
+                  else
+                  {
+                      const double err = ppq - expect_;
+                      clockError_ = std::max(clockError_, std::fabs(err));
+                      ppq = expect_ + err * std::min(1.0, n / 6600.0);
                   }
                   expect_ = ppq + n * per_;
                   if (s.rowPpq != lastRowPpq_ && lastRowPpq_ > 0)             // Rate changed: go on from the same row
                   {
                       const double raw = (ppq + offset_) / lastRowPpq_;
                       offset_ = std::round(raw) * s.rowPpq - ppq + std::fmod(ppq, s.rowPpq);
+                      jump = true;
+                  }
+                  jump_ = jump;
+                  for (int t = 0; t < kTracks; ++t)                           // another Speed counts the rows anew
+                  {
+                      if (s.speed[t] != lastSpeed_[t]) tr_[t].k = tr_[t].skip = -1;
+                      lastSpeed_[t] = s.speed[t];
                   }
                   lastRowPpq_ = s.rowPpq;
                   pos0_ = ppq + offset_; t0_ = t0;
@@ -3355,7 +3582,7 @@ jobs:
                       }
                   }
                   run(from, end);
-                  view_ = warp((pos0_ + n * per_ * 0.5) / s.rowPpq);
+                  look(t0 + n * 0.5);
               }
 
               // The row of track t nearest to time at; frac (exact only) = how far after it, or before it when negative.
@@ -3384,6 +3611,7 @@ jobs:
                   Cell step;                                    // the step that sounds
                   int out = 0;                                  // and where it goes
                   int num = 0, note[3] = {}, dest[3] = {};      // sounding
+                  double onAt = -1e300;                         // when it last sounded
                   double offAt = 1e300, hitAt = 1e300, arpAt = 1e300, modAt = 1e300;
                   int hits = 0, hit = 0, vel = 100, chord[3] = {}, chordNum = 0, arp[3] = {}, arpPos = 0;
                   double hitGap = 0, gate = 0, endAt = 1e300, arpGap = 0, modFrom = 0, modLen = 1, bendTo = 0;
@@ -3420,8 +3648,8 @@ jobs:
                       // a song that starts or loops inside a block: a row that began up to one block ago still plays,
                       // at its own time (everything leaves one block after the fact, so there is room for that)
                       long long next = std::max(0LL, (long long)std::ceil((m - late_ * per_ / s.rowPpq) * s.speed[t] - 1e-6));
-                      if (x.k >= 0 && next <= x.k) next = x.k + 1;
-                      double now = from - late_;                              // one track never goes back in time
+                      if (x.k >= 0 && (next <= x.k || !jump_)) next = x.k + 1;        // without a jump no row is ever left out
+                      double now = std::max(notBefore_, from - late_);                              // one track never goes back in time
                       for (int guard = 0; guard < 400; ++guard)
                       {
                           const double row = std::max(from - late_, fireTime(t, next)), wait = x.waiting ? x.startAt[0] : kNever;
@@ -3499,7 +3727,7 @@ jobs:
                   Track& x = tr_[t];
                   const Cell c = x.step;
                   const double row = rowSamples(t);
-                  if (c.note > kOff) { release(t, at); bend(t, at, 0); x.out = c.out; }   // the step before ends where it was sent
+                  if (c.note > kOff) { release(t, early(t, at)); bend(t, at, 0); x.out = c.out; }   // the step before ends where it was sent
                   const int d = dest(t, c.out ? c.out : x.out), v = c.amount;
                   switch (c.fx)
                   {
@@ -3526,7 +3754,10 @@ jobs:
                           for (int i : {v >> 4, v & 15}) if (i && n + i < 128) x.chord[x.chordNum++] = n + i;
                       const double length = c.len == kHold ? kNever : kLen[c.len % kNumLen] * row;
                       x.endAt = at + length;
-                      x.hit = 0; x.hits = 1; x.gate = length; x.hitGap = 0;
+                      x.hit = 0; x.hits = 1; 
+                      // a note that would last up to the next row ends a little before it; shorter ones keep their length
+                      x.gate = length < row ? std::min(length, std::max(length * 0.5, row - s.gap)) : std::max(length * 0.5, length - s.gap);
+                      x.hitGap = 0;
                       if (c.retrig)
                       {
                           // Evenly inside the row (and on through longer notes); never closer than a 1/128 note.
@@ -3552,10 +3783,14 @@ jobs:
                   }
               }
 
+              // When the note before one that starts at `at` ends. Never at the same instant: a pad that gets its note off together with
+              // its next note on can lose the note. This may lie a little before the part being worked out; it is still ahead of the sound.
+              double early(int t, double at) const { return std::max(at - s.gap, std::min(at, 0.5 * (at + tr_[t].onAt))); }
+
               void hit(int t, double at)
               {
                   Track& x = tr_[t];
-                  releaseNotes(t, at);
+                  releaseNotes(t, early(t, at));
                   if (at >= x.endAt) { x.hitAt = x.arpAt = kNever; return; }
                   int v = x.vel;
                   if (x.hits > 1 && x.step.ramp)
@@ -3574,7 +3809,7 @@ jobs:
                   if (!x.num && x.hitAt == kNever) { x.arpAt = kNever; return; }
                   x.arpPos = (x.arpPos + 1) % 3;
                   const int n = std::min(127, (int)(x.step.note - 2 + s.transpose[t] + x.arp[x.arpPos]));
-                  if (n >= 0 && x.num) { const double off = x.offAt; releaseNotes(t, at); on(t, at, n, x.vel); x.offAt = off; }
+                  if (n >= 0 && x.num) { const double off = x.offAt; releaseNotes(t, early(t, at)); on(t, at, n, x.vel); x.offAt = off; }
                   x.chord[0] = std::max(0, n); x.chordNum = 1;
                   x.arpAt = at + x.arpGap;
               }
@@ -3595,6 +3830,7 @@ jobs:
               {
                   Track& x = tr_[t];
                   if (x.num >= 3) return;
+                  x.onAt = at;
                   x.note[x.num] = n; x.dest[x.num++] = dest(t, x.out);
                   add(at, dest(t, x.out), 0x90, n, v);
               }
@@ -3630,6 +3866,8 @@ jobs:
               bool playing_ = false;
               int cur_ = 0;
               double offset_ = 0, anchor_ = 0, expect_ = 0, lastRowPpq_ = 0, pos0_ = 0, t0_ = 0, per_ = 4.5e-5, late_ = 0, view_ = 0;
+              double clockError_ = 0, notBefore_ = -1e300, lastSpeed_[kTracks] = {1, 1, 1, 1, 1, 1, 1, 1};
+              bool jump_ = false;
               double begin_ = -1e300, limit_ = 1e300;           // sound no early step before begin_; the pattern ends at row limit_
               unsigned seed_ = 0x2545F491u;
           };
