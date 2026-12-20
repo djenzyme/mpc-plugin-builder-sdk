@@ -467,6 +467,7 @@ jobs:
           - 1.3.1: steadier timing: steps are prepared 15 ms ahead (no added delay; not with Seq Loop = Restart) and an uneven song position
             no longer moves or drops one. While playing, SETTINGS shows the timing: L = latest note, C = clock unevenness, both in ms.
             A note ends 8 ms before the next one on its track, so that a repeated pad is not given note off and note on at once.
+            The text in the black panels on PATTERN and SETTINGS is centred.
             Notes are named as on the MPC: pad A01, MIDI note 36, is C1 (it was C-2). Only the names change, not the notes.
             The display flips just after a note instead of on it, and redraws more gently while playing.
             A pad played just after the same note in the pattern is no longer ignored. Undo restores the length after Double and
@@ -1293,7 +1294,13 @@ jobs:
           ROWS_Y = (18, 129, 240, 351)
           SLOT_PITCH = 322
           THEME_SLOT = (18, 470)
-          INFO = (330, THEME_SLOT[1] + SEG_Y - 4, 560, 48)         # SETTINGS: MIDI port and USB keyboard
+          INFO = (330, THEME_SLOT[1] + SEG_Y - 16, 560, 72)        # SETTINGS: MIDI port and USB keyboard, a half each
+          INFO_MID = (INFO[0] + 140, INFO[0] + 420)
+          # The MPC draws every label from the left, so what is centred in the black panels is a picture with a frame for each value.
+          # Only a keyboard's name can be any text: the plugin measures it and the label stands where it comes out centred.
+          MIDI_TEXT = ("OFF", "OPENING", "READY", "NO ALSA", "FAILED")
+          USB_TEXT = ("OFF", "IN ANOTHER COPY", "EXCL REFUSED", "UNPLUGGED", "NO INPUT DEVS", "LINUX ONLY")     # as UsbKeys::say
+          USB_STEP, USB_WIDE = 6, 45                               # as in UsbKeys.h
           KEY_Y = (262, 346)                                       # EDIT: two rows of six keys
 
           CAPTIONS = {}
@@ -1380,6 +1387,26 @@ jobs:
                                   remap=[("Data", handle(param))])
 
 
+          def strip(name, img, frames, param, box, gate=None):
+              """A film strip that shows only while the gate is open."""
+              data = gen_ui.obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", img), ("numFrames", frames),
+                                ("handleName", handle(param)))
+              return gen_ui.entry(name, "Image", data, rect(*box), "No", "Show", "Always", invalidating=[gate] if gate else None)
+
+
+          def info_entries():
+              cx, y, n = INFO_MID[0], INFO[1] + 35, len(MIDI_TEXT) + 1
+              e = [picture("midi %d" % i, "trk_midi_%d.png" % i, (cx - 100, y, 200, 28), gate("MIDI Show", i, n)) for i in range(n - 1)]
+              e.append(strip("midi late", "trk_late.png", 100, "Late Show", (cx - 64, y, 64, 28), gate("MIDI Show", n - 1, n)))
+              e.append(strip("midi clock", "trk_clock.png", 100, "Clock Show", (cx, y, 64, 28), gate("MIDI Show", n - 1, n)))
+              cx, n = INFO_MID[1], len(USB_TEXT) + USB_WIDE + 1
+              e += [picture("usb %d" % i, "trk_usb_%d.png" % i, (cx - 100, y, 200, 28), gate("USB Show", i, n)) for i in range(len(USB_TEXT))]
+              for b in range(1, USB_WIDE + 1):
+                  e.append(value("usb name %d" % b, "USB Keys", (cx - b * USB_STEP // 2, y - 4, b * USB_STEP + 12, 36), 22.0,
+                                 gate("USB Show", len(USB_TEXT) + b, n)))
+              return e
+
+
           def gate(param, i, n):
               return "IndexedEnabling/%d/%d/%s" % (i, n, handle(param))
 
@@ -1428,11 +1455,11 @@ jobs:
               for t in range(8):
                   e.append(button("mute %d" % t, "T%d Mute" % (t + 1), "trk_mute_%d.png" % t, "trk_head_%d.png" % t,
                                   (TX + t * TW - 1, MARGIN + 2, 122, 42)))
-              x, y = LCD[0] + 66, LCD[1]
-              e.append(value("lcd pattern", "Pattern", (x, y + 8, 60, 28), 24.0))
-              e.append(value("lcd rows", "Range", (x, y + 36, 60, 28), 21.0))
+              x, y = LCD[0], LCD[1]
+              e.append(strip("lcd pattern", "trk_lcd_pat.png", 16, "Pattern", (x, y + 8, 128, 26)))
+              e.append(strip("lcd rows", "trk_lcd_rows.png", 65, "Range", (x, y + 35, 128, 26)))
               for p in range(16):
-                  e.append(value("lcd length %d" % p, "P%d Length" % (p + 1), (x, y + 62, 60, 28), 21.0, gate("Pattern", p, 16)))
+                  e.append(strip("lcd length %d" % p, "trk_lcd_of.png", 64, "P%d Length" % (p + 1), (x, y + 62, 128, 26), gate("Pattern", p, 16)))
               return e
 
 
@@ -1501,8 +1528,7 @@ jobs:
               children += key_entries(page)
               if page.name == "SETTINGS":
                   children += themed_slot("Theme", "radio2", handle("Theme"), *THEME_SLOT)
-                  children.append(value("midi", "MIDI Port", (INFO[0] + 70, INFO[1] + 6, 110, 36), 22.0))
-                  children.append(value("usb", "USB Keys", (INFO[0] + 300, INFO[1] + 6, 250, 36), 22.0))
+                  children += info_entries()
               return gen_ui.component_definition([], children, style["background"])
 
 
@@ -1589,8 +1615,33 @@ jobs:
               blend_text(rows, key, int(round(cx - tw / 2.0)), int(round(cy - (top + bottom) / 2.0)) - base, colour, alpha_rows=alpha)
 
 
+          def text_strip(texts, w, h):
+              """White text centred on nothing, one frame under the other."""
+              out = []
+              for t in texts:
+                  rows = [bytearray(w * 4) for _ in range(h)]
+                  tw = text_size(txt("cap", t))[0]
+                  if tw > w:
+                      raise SystemExit('make_silver: "%s" is %d px wide, the panel has %d' % (t, tw, w))
+                  # all frames of a strip share one line, whatever letters they have
+                  top, bottom = ink_rows(txt("cap", "0"))
+                  blend_text(rows, txt("cap", t), int(round((w - tw) / 2.0)), int(round(h / 2.0 - (top + bottom) / 2.0)) - text_size(txt("cap", t))[2],
+                             PANEL_TEXT, alpha_rows=True)
+                  out += rows
+              return out
+
+
           def make_images(out):
               f = lambda n: os.path.join(out, n)
+              write_png_rgba(f("trk_lcd_pat.png"), 128, text_strip(["PAT %02d" % (p + 1) for p in range(16)], 128, 26))
+              write_png_rgba(f("trk_lcd_rows.png"), 128, text_strip(["ROWS %d-%d" % (max(0, k - 1), min(64, k + 14)) for k in range(65)], 128, 26))
+              write_png_rgba(f("trk_lcd_of.png"), 128, text_strip(["OF %d" % (n + 1) for n in range(64)], 128, 26))
+              for i, t in enumerate(MIDI_TEXT):
+                  write_png_rgba(f("trk_midi_%d.png" % i), 200, text_strip([t], 200, 28))
+              for i, t in enumerate(USB_TEXT):
+                  write_png_rgba(f("trk_usb_%d.png" % i), 200, text_strip([t], 200, 28))
+              for name, c in (("trk_late.png", "L"), ("trk_clock.png", "C")):
+                  write_png_rgba(f(name), 64, text_strip(["%s%d.%d" % (c, k // 10, k % 10) for k in range(100)], 64, 28))
               solid = lambda w, h, c: [bytearray(bytes(c) * w) for _ in range(h)]
               for name, w in (("trk_play.png", TW - 2), ("trk_play_wide.png", STEP[2] - 8)):
                   write_png_rgba(f(name), w, solid(w, RH - 1, PLAY_BLUE + (255,)))
@@ -1688,15 +1739,14 @@ jobs:
                       for t in range(1, 8):
                           fill_rows(rows, TX + t * TW - 5, line_y(0), 1, ROWS * RH, LINE + (255,))
                       dark_panel(rows, LCD)
-                      for i, name in enumerate(("PAT", "ROWS", "OF")):
-                          left_text(rows, txt("cap", name), LCD[0] + 10, LCD[1] + (22, 50, 76)[i], PANEL_TEXT)
                   else:
                       for name, x in SCOL:
                           left_text(rows, txt("cap", name), box[0] + x, MARGIN + 24, PANEL_TEXT)
               if page.name == "SETTINGS":
                   dark_panel(rows, INFO)
-                  left_text(rows, txt("cap", "MIDI"), INFO[0] + 18, INFO[1] + 24, PANEL_TEXT)
-                  left_text(rows, txt("cap", "USB KEYS"), INFO[0] + 204, INFO[1] + 24, PANEL_TEXT)
+                  for cx, name in zip(INFO_MID, ("MIDI", "USB KEYS")):
+                      centred(rows, txt("cap", name), cx, INFO[1] + 22, PANEL_TEXT)
+                  fill_rows(rows, INFO[0] + INFO[2] // 2, INFO[1] + 12, 1, INFO[3] - 24, LINE + (255,))
               if is_grid(page):                                    # the title in two lines beside or above the logo
                   draw_logo_only(rows, w, h)
                   # centred: between FILL and the logo on PATTERN, between the keys and the logo on the STEP pages
@@ -1824,7 +1874,8 @@ jobs:
               kKeyLit = kRowTaps + kView,                              // 1.0.1
               kField,                                                 // 1.1.0
               kOutKnob, kStepOut, kCellOut = kStepOut + kView,        // 1.2.0
-              kNumParams = kCellOut + kView * kTracks
+              kMidiShow = kCellOut + kView * kTracks, kLateShow, kClockShow, kKeysShow,     // 1.3.1: the centred readouts on SETTINGS
+              kNumParams
           };
           enum { kKeyPagePrev = 0, kKeyPageNext, kKeyCopy, kKeyPaste, kKeyClear, kKeyUndo, kKeyNoteUp, kKeyNoteDown, kKeyOctUp,
                  kKeyOctDown, kKeyRowUp, kKeyRowDown, kKeyDouble, kKeyTrack, kKeyOff };
@@ -1923,6 +1974,10 @@ jobs:
                   addParam(hidden(intParam("e_out", "Output", 0, kOuts, 0)));                   // where the step goes: 0 = its own track
                   each(kView, "so%d", "S Out %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kOuts, 0)); });
                   each(kView * kTracks, "co%d", "C Out %d", [](auto i, auto n, int) { return hidden(intParam(i, n, 0, kOuts, 0)); });
+                  addParam(hidden(intParam("midi_show", "MIDI Show", 0, 5, 0)));                // the port's state; 5 = the two numbers below
+                  addParam(hidden(intParam("late_show", "Late Show", 0, 99, 0)));               // tenths of a ms
+                  addParam(hidden(intParam("clock_show", "Clock Show", 0, 99, 0)));
+                  addParam(hidden(intParam("keys_show", "USB Show", 0, UsbKeys::kFixed + UsbKeys::kWide, 0)));
 
                   preset("Init", 0, {});
                   preset("House Grid", 1, {});
@@ -2716,6 +2771,10 @@ jobs:
                   if (ready && player_.playing()) timing_ = 5 + tenths(midi_.lateMs()) * 100 + tenths(clockMs_);     // stays after Stop
                   report(kPort, (float)(ready && timing_ ? timing_ : (int)midi_.state()));
                   report(kDevice, (float)keys_.version());
+                  const bool times = ready && timing_;
+                  report(kMidiShow, times ? 5.0f : (float)midi_.state());
+                  if (times) { report(kLateShow, (float)((timing_ - 5) / 100)); report(kClockShow, (float)((timing_ - 5) % 100)); }
+                  report(kKeysShow, (float)keys_.place());
                   report(kNowPlaying, player_.playing() ? (float)(player_.current() + 1) : 0.0f);
               }
 
@@ -3098,6 +3157,7 @@ jobs:
           // Enter count as keyboards, so the MPC's own panel is left alone. Exclusive uses EVIOCGRAB and is always released
           // when it is switched off, the keyboard is closed or the plugin goes away. Keys are never written to a file.
           #pragma once
+          #include <algorithm>
           #include <atomic>
           #include <cerrno>
           #include <cstdint>
@@ -3129,6 +3189,10 @@ jobs:
               void want(bool on, bool grab) { on_.store(on, std::memory_order_relaxed); grab_.store(grab, std::memory_order_relaxed); }
               int version() const { return version_.load(std::memory_order_relaxed); }      // changes with the text
               std::string text() const { std::lock_guard<std::mutex> l(m_); return text_; }  // not for the audio thread
+              // How the SETTINGS page shows the text: 0 .. kFixed - 1 = a centred picture; above, kFixed + the width in kStep pixels, so that
+              // the skin can put the label where it is centred (the MPC draws every label from the left).
+              static constexpr int kFixed = 6, kStep = 6, kWide = 45;
+              int place() const { return place_.load(std::memory_order_relaxed); }
               // Audio thread: next key, + for down and - for up; 0 = none.
               int pop()
               {
@@ -3142,11 +3206,27 @@ jobs:
           private:
               // held down, these go on: arrows, Page Up / Down, number pad - +
               static bool repeats(int c) { return c == 103 || c == 108 || c == 105 || c == 106 || c == 104 || c == 109 || c == 74 || c == 78; }
+              // Titillium Web SemiBold at height 22 on the MPC: 22 px from ascender to descender, 1521 units
+              static double width(const std::string& t)
+              {
+                  static const short adv[95] = {
+                  220, 266, 395, 560, 560, 560, 696, 225, 289, 289, 423, 560, 246, 421, 239, 443, 560, 560, 560, 560, 560, 560, 560, 560,
+                  560, 560, 239, 266, 560, 560, 560, 441, 975, 599, 612, 544, 641, 553, 529, 613, 676, 269, 296, 583, 475, 850, 686, 656,
+                  591, 656, 618, 543, 526, 650, 594, 911, 564, 549, 534, 344, 471, 344, 560, 625, 254, 507, 536, 442, 540, 508, 346, 525,
+                  546, 241, 242, 499, 253, 838, 546, 530, 537, 535, 361, 469, 358, 543, 491, 768, 464, 492, 454, 357, 252, 357, 560};
+                  double w = 0;
+                  for (unsigned char c : t) w += c >= 32 && c < 127 ? adv[c - 32] : 550;
+                  return w * 22.0 / 1521.0;
+              }
               void say(const std::string& t)
               {
                   std::lock_guard<std::mutex> l(m_);
                   if (t == text_) return;
                   text_ = t;
+                  static const char* const fixed[kFixed] = {"Off", "In another copy", "Excl refused", "Unplugged", "No input devs", "Linux only"};
+                  int p = kFixed + std::min(kWide, (int)(width(t) / kStep + 0.5));
+                  for (int i = 0; i < kFixed; ++i) if (t == fixed[i]) p = i;
+                  place_.store(p);
                   version_.store(version_.load() % 99 + 1);
               }
               void push(int k)
@@ -3230,6 +3310,7 @@ jobs:
               std::thread thread_;
               std::atomic<bool> running_{false}, on_{false}, grab_{false};
               std::atomic<int> version_{0};
+              std::atomic<int> place_{0};
               mutable std::mutex m_;
               std::string text_ = "Off";
               bool held_[256] = {};
