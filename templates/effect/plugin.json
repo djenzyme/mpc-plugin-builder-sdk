@@ -2,6 +2,7 @@
   "name": "{{NAME}}",
   "manufacturer": "{{VENDOR}}",
   "version": "1.0.0",
+  "sdk-version": "{{SDK_VERSION}}",
   "format": "vst2",
   "kind": "{{KIND}}",
   "uid": "{{UID}}",

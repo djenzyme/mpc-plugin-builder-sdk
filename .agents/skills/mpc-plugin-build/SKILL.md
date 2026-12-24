@@ -8,6 +8,7 @@ description: Build an MPC plugin project into the deployable "<Manufacturer> - V
 ```
 python tools/build.py plugins/<Name>            # everything: native, arm32, arm64, skins, version.xml, validate
 python tools/build.py plugins/<Name> --target native   # quick compile check + params.json + skins
+python tools/build.py plugins/<Name> --desktop  # everything above + the MPC desktop software (macOS/Windows, Intel/ARM)
 python tools/build.py plugins/<Name> --debug    # -O0 -g for the native build when debugging
 ```
 
@@ -23,10 +24,12 @@ Output: `plugins/<Name>/build/<Manufacturer> - VST - <Name>/` with `plugin.json`
 - **Host-sim dump fails** (so no `params.json`): the plugin crashes at load. Run `.sdk-tools/host_sim build/native/<slug>.dylib test --verbose` to see which opcode.
 - **Zig missing / no network**: install Zig from ziglang.org, put it on PATH or set `ZIG=`.
 
-Build until there are no errors and the validator prints only OK lines (warnings acceptable if understood). Then run the `mpc-plugin-test` skill, and afterwards ASK whether they want it installed on a standalone MPC on the network for a test (never install without a yes; `mpc-plugin-deploy` skill).
+Build until there are no errors and the validator prints only OK lines (warnings acceptable if understood). Then run the `mpc-plugin-test` skill, and afterwards ASK whether they want an install (never install without a yes) (this computer if built with `--desktop`; a standalone MPC on the network always) from the `mpc-plugin-local` skill, section 1a. The MPC desktop software must be 3.10.2 or later.
 
 Details: `docs/building.md`.
 
-## Desktop VST2 (listen on this computer, e.g. in Reaper)
+## Desktop builds (the MPC software on a Mac or Windows PC)
 
-`python tools/build.py plugins/<Name> --target desktop` builds a generic, UI-less VST2 for the current computer into `plugins/<Name>/build/desktop/` (macOS: signed universal `<Name>.vst`; Windows/Linux: a folder with the `.dll`/`.so`, `plugin.json` and `Content/`). Tell the user where to copy it (printed at the end), that the host shows its own parameter list, and that the host must support VST2. This is not a substitute for the MPC build and `host_sim` checks.
+Offer the user the choice before building: **standalone MPCs only** (the default) or **standalone + desktop** (`--desktop`). `--desktop` adds `VST/macOS-arm64/<Name>.vst`, `VST/macOS-intel64/<Name>.vst`, `VST/windows-intel64/<slug>.dll` and `VST/windows-arm64/<slug>.dll` to the same output folder and lists them in its `plugin.json` (`macOS-arm64`, `macOS-intel64`, `windows-intel64`, `windows-arm64`). `--desktop-platforms this` (or a comma list) builds fewer.
+
+Zig cross-compiles all four from any computer (a Mac builds the Windows DLLs too); only this computer's own library can be run here. With `--toolchain gcc|docker` only this computer's platform is built. Then use the `mpc-plugin-local` skill to install it into the MPC software on this computer. Code signing is automatic (ad-hoc for local use; `--mac-sign`, `--notarize`, `--win-sign`, `python tools/signing.py`): follow the `mpc-plugin-local` skill, and relay the build's signing summary to the user. Desktop builds do not replace the `host_sim` checks or a test on the real MPC. Details: `docs/building.md`.

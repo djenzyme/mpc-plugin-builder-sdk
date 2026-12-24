@@ -4,16 +4,20 @@
 //
 // What this example demonstrates (search for the [N] markers below):
 //   [1] declaring parameters in an enum + constructor so indices never drift
-//   [2] built-in programs with addProgram()
+//   [2] factory presets as MPC preset files (presets/presets.json), so no addProgram() here
 //   [3] a Voice struct built from framework/dsp pieces and a VoiceAllocator
 //   [4] sample-accurate MIDI: render up to each event's offset, then handle it
 //   [5] "control rate" updates: expensive maths (tan, pow) every 16 samples
 //   [6] tempo-synced LFO via ctx.transport
 //   [7] no allocation in process(): fixed-size scratch arrays, chunked rendering
+//   [8] MPE: enableMpe() adds the standard MPE parameters; per-note pitch bend, Press and Slide (dsp/mpe.h)
 //
 // Signal path per voice:
 //   osc1 + osc2 (PolyBLEP, detune, octave) -> SVF (cutoff + env + LFO + key track, drive)
 //   -> amp ADSR * velocity  -> summed -> master volume -> both outputs (mono-to-stereo).
+// With MPE on, each note follows its own channel: per-note pitch bend, Press (channel pressure) opens the filter
+// and lifts the level, Slide (CC74) moves the cutoff up or down. The destinations are fixed, so the MPE settings
+// show only the Press / Slide switches.
 
 #include "mpc_plugin.h"
 #include "dsp/math.h"
@@ -25,6 +29,7 @@
 #include "dsp/voice.h"
 #include "dsp/tempo.h"
 #include "dsp/midi_cc.h"
+#include "dsp/mpe.h"
 
 using namespace mpc::dsp;
 
@@ -100,25 +105,14 @@ public:
 
         if (numParams() != kNumParams) mpc::log("SimpleSynth: parameter count mismatch (%d vs %d)", numParams(), (int)kNumParams);
 
-        // [2] Built-in programs. Start from the defaults and override a few values.
-        auto program = [this](const char* name, std::initializer_list<std::pair<int, float>> overrides)
-        {
-            std::vector<float> v((size_t)numParams());
-            for (int i = 0; i < numParams(); ++i) v[(size_t)i] = param(i).def;
-            for (const auto& o : overrides) v[(size_t)o.first] = o.second;
-            addProgram(name, std::move(v));
-        };
-        program("Init Saw", {});
-        program("Fat Bass", {{kOsc1Wave, 2}, {kOsc2Wave, 3}, {kOsc2Oct, -1}, {kOsc2Detune, 12}, {kOsc2Level, 80},
-                             {kCutoff, 900}, {kReso, 35}, {kEnvAmount, 70}, {kDrive, 30}, {kFDecay, 250}, {kFSustain, 5},
-                             {kDecay, 300}, {kSustain, 70}, {kRelease, 120}, {kGlide, 60}});
-        program("Soft Pad", {{kOsc1Wave, 2}, {kOsc2Wave, 1}, {kOsc2Detune, -10}, {kOsc2Level, 90},
-                             {kCutoff, 1500}, {kReso, 10}, {kEnvAmount, 30}, {kFAttack, 800}, {kFDecay, 1500}, {kFSustain, 50},
-                             {kAttack, 700}, {kDecay, 1000}, {kSustain, 90}, {kRelease, 1200},
-                             {kLfoShape, 0}, {kLfoRate, 0.4f}, {kLfoFilter, 25}, {kVolume, -10}});
-        program("Pluck", {{kOsc1Wave, 3}, {kPulseWidth, 25}, {kOsc2Wave, 2}, {kOsc2Oct, 1}, {kOsc2Level, 40},
-                          {kCutoff, 600}, {kReso, 30}, {kEnvAmount, 90}, {kKeyTrack, 100}, {kFDecay, 120}, {kFSustain, 0},
-                          {kDecay, 400}, {kSustain, 0}, {kRelease, 150}, {kVelSens, 100}});
+        // [8] The standard MPE parameters, appended after ours (MIDI Settings and the Press / Slide switches).
+        //     No destinations: Press and Slide go where renderVoice() sends them.
+        enableMpe();
+
+        // [2] Factory presets live in presets/presets.json and are shipped as MPC preset files (.xpl) in the
+        //     plugin folder's Presets/ (tools/presets.py, docs/presets.md). A plugin ships those OR built-in
+        //     programs (addProgram), never both, so there are no addProgram() calls here. StereoDelay and
+        //     DrumSynth show built-in programs.
     }
 
     // ----- lifecycle --------------------------------------------------------
@@ -183,7 +177,9 @@ private:
         SVF filter;
         ADSR ampEnv, filtEnv;
         Smoother glide;          // smooths the MIDI note number (so glide is linear in pitch)
+        Smoother press, slide;   // [8] MPE Press (0..1) and Slide (-1..1 around the centre), smoothed per voice
         int note = -1;
+        int channel = 0;         // [8] the MIDI channel the note arrived on (its MPE channel)
         float velGain = 1.0f;
         int ctrl = 0;            // control-rate counter
         float oscGain1 = 1.0f, oscGain2 = 0.0f;
@@ -194,6 +190,7 @@ private:
     {
         int wave1, wave2, oct1, oct2, semi2, mode;
         float detune2, lvl1, lvl2, pw, glideMs, cutoff, reso, envAmt, drive, keyTrack, velSens, lfoPitch, lfoFilter, wheelVib;
+        bool mpe, pressOn, slideOn;
     } s_{};
 
     void updateBlockSettings(mpc::ProcessContext& ctx)
@@ -208,6 +205,12 @@ private:
         s_.lfoPitch = get(kLfoPitch); s_.lfoFilter = get(kLfoFilter) * 0.01f; s_.wheelVib = get(kWheelVib);
 
         alloc_.setBendRange((float)getInt(kBendRange));
+
+        // [8] MPE settings for this block: the MIDI Settings drive MpeInput, the switches say what to apply.
+        const mpc::MpeSettings m = mpe();
+        const mpc::MpePerformance perf = mpePerformance();
+        mpeIn_.setSettings(m);
+        s_.mpe = m.enabled; s_.pressOn = perf.pressOn; s_.slideOn = perf.slideOn;
         volume_.setTarget(dbToGain(get(kVolume)));
 
         // [6] LFO: free running in Hz, or locked to the song position when synced and playing.
@@ -226,6 +229,7 @@ private:
             v.ampEnv.set(aa, ad, as, ar);
             v.filtEnv.set(fa, fd, fs, fr);
             v.glide.setTime(s_.glideMs, ctx.sampleRate);
+            v.press.setTime(15.0f, ctx.sampleRate); v.slide.setTime(15.0f, ctx.sampleRate);
             v.osc1.setWave(s_.wave1); v.osc2.setWave(s_.wave2);
             v.osc1.setPulseWidth(s_.pw); v.osc2.setPulseWidth(s_.pw);
             v.filter.setDrive(1.0f + s_.drive * 9.0f);
@@ -234,13 +238,23 @@ private:
 
     void handleMidi(const mpc::MidiEvent& ev)
     {
+        // [8] With MPE on, pitch bend, pressure and CC74 are per note (or zone-wide on the master channel).
+        if (mpeIn_.handle(ev))
+        {
+            alloc_.setPitchBendNormalised(mpeIn_.masterBend());   // zone-wide bend uses the normal Bend Range
+            return;
+        }
         if (ev.isNoteOn())
         {
             const int lastNote = alloc_.lastNote();
-            const int vi = alloc_.noteOn(ev.note(), ev.velocity());
+            const int vi = alloc_.noteOn(ev.note(), ev.velocity(), nullptr, ev.channel());
             Voice& v = voices_[vi];
             const bool wasSounding = v.ampEnv.isActive();
             v.note = ev.note();
+            v.channel = ev.channel();
+            // The MPC sends a note's Press and Slide just before its note-on, so start from them.
+            v.press.snap(s_.mpe && s_.pressOn ? mpeIn_.pressure(v.channel) : 0.0f);
+            v.slide.snap(s_.mpe && s_.slideOn ? mpeIn_.slide(v.channel) * 2.0f - 1.0f : 0.0f);
             v.velGain = lerp(1.0f, ev.velocity() / 127.0f, s_.velSens);
             // Glide from the previous note if glide is on, otherwise jump.
             if (s_.glideMs > 0.0f && lastNote >= 0) { if (!wasSounding) v.glide.snap((float)lastNote); v.glide.setTarget((float)ev.note()); }
@@ -251,7 +265,7 @@ private:
         }
         else if (ev.isNoteOff())
         {
-            const int vi = alloc_.noteOff(ev.note());
+            const int vi = alloc_.noteOff(ev.note(), s_.mpe ? ev.channel() : -1);
             if (vi >= 0) releaseVoice(vi);
         }
         else if (ev.isAllNotesOff())
@@ -306,21 +320,33 @@ private:
             {
                 const float note = v.glide.value();
                 const float lfo = lfoBuf_[i];
-                const float hz = alloc_.noteToHz(note) * semitonesToRatio(lfo * vibSemitones);
+                float mpeBend = 0.0f, mpeOctaves = 0.0f;
+                if (s_.mpe)   // [8] per-note expression
+                {
+                    v.press.setTarget(s_.pressOn ? mpeIn_.pressure(v.channel) : 0.0f);
+                    v.slide.setTarget(s_.slideOn ? mpeIn_.slide(v.channel) * 2.0f - 1.0f : 0.0f);
+                    mpeBend = mpeIn_.bendSemitones(v.channel);
+                    mpeOctaves = v.press.value() * 3.0f + v.slide.value() * 2.0f;   // Press: up to +3 oct, Slide: +-2 oct
+                }
+                else { v.press.setTarget(0.0f); v.slide.setTarget(0.0f); }
+                const float hz = alloc_.noteToHz(note) * semitonesToRatio(lfo * vibSemitones + mpeBend);
                 v.osc1.setFrequency(hz * semitonesToRatio(12.0f * (float)s_.oct1));
                 v.osc2.setFrequency(hz * semitonesToRatio(12.0f * (float)s_.oct2 + (float)s_.semi2) * centsToRatio(s_.detune2));
 
                 float octaves = s_.envAmt * fenv * 8.0f                 // envelope: up to +-8 octaves
                               + s_.lfoFilter * lfo * 4.0f               // LFO: up to +-4 octaves
-                              + s_.keyTrack * (note - 60.0f) / 12.0f;   // key tracking around middle C
+                              + s_.keyTrack * (note - 60.0f) / 12.0f    // key tracking around middle C
+                              + mpeOctaves;                             // [8] MPE Press and Slide
                 v.filter.set(s_.cutoff * std::pow(2.0f, clamp(octaves, -10.0f, 10.0f)), s_.reso);
             }
             // The glide smoother runs per sample so it is accurate even with short glides.
             v.glide.process();
+            const float pressGain = 1.0f + 0.5f * v.press.process();   // [8] Press lifts the level up to +3.5 dB
+            v.slide.process();
 
             const float mix = v.osc1.process() * s_.lvl1 + v.osc2.process() * s_.lvl2;
             const float filtered = v.filter.process(mix, s_.mode);
-            out[i] += filtered * aenv * v.velGain * 0.5f;
+            out[i] += filtered * aenv * v.velGain * pressGain * 0.5f;
         }
     }
 
@@ -328,6 +354,7 @@ private:
     VoiceAllocator<kNumVoices> alloc_;
     LFO lfo_;
     MidiControllers controllers_;
+    MpeInput mpeIn_;
     Smoother volume_;
     float lfoBuf_[kChunk] = {0};
 };

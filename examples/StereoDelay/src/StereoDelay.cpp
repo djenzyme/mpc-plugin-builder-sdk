@@ -9,6 +9,7 @@
 //   [4] smoothing the delay time so changes glide instead of click (tape-style pitch wobble)
 //   [5] filters and a soft clipper inside the feedback loop so it can never blow up
 //   [6] ping-pong routing (L feeds R, R feeds L)
+//   [7] built-in programs with addProgram(), each overriding a few defaults
 //
 // Signal path:
 //   in -> [+ feedback] -> delay -> lowcut -> highcut -> softclip -> (wet, and back to feedback)
@@ -54,6 +55,24 @@ public:
         addParam(boolParam ("pingpong","Ping Pong", true));
         addParam(floatParam("mix",    "Mix", 0.0f, 100.0f, 35.0f, "%", 0));
         if (numParams() != kNumParams) mpc::log("StereoDelay: parameter count mismatch");
+
+        // [7] Built-in programs: every parameter at its default, then the listed values (plain units:
+        // choice/bool = index, Time ms, Feedback/Mix %, cuts Hz). The first program is the default.
+        auto program = [this](const char* name, std::initializer_list<std::pair<int, float>> overrides)
+        {
+            std::vector<float> v((size_t)numParams());
+            for (int i = 0; i < numParams(); ++i) v[(size_t)i] = param(i).def;
+            for (const auto& o : overrides) v[(size_t)o.first] = o.second;
+            addProgram(name, std::move(v));
+        };
+        program("Eighth Echo", {});
+        program("Dotted Ping Pong", {{kDivision, 9 /* 1/8D */}, {kFeedback, 50}, {kLowCut, 200}, {kHighCut, 5000},
+                                     {kPingPong, 1}, {kMix, 30}});
+        program("Slapback", {{kSync, 0}, {kTime, 110}, {kFeedback, 10}, {kHighCut, 8000}, {kPingPong, 0}, {kMix, 30}});
+        program("Dub Space", {{kDivision, 10 /* 1/4 */}, {kFeedback, 70}, {kLowCut, 300}, {kHighCut, 2500},
+                              {kPingPong, 0}, {kMix, 40}});
+        program("Tape Wash", {{kSync, 0}, {kTime, 600}, {kFeedback, 80}, {kLowCut, 150}, {kHighCut, 1800}, {kMix, 45}});
+        program("Triplet Bounce", {{kDivision, 5 /* 1/8T */}, {kFeedback, 45}, {kPingPong, 1}, {kMix, 30}});
     }
 
     void prepare(double sampleRate, int /*maxBlockSize*/) override

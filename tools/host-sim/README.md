@@ -111,6 +111,15 @@ What `test` does, in order:
    `effSetChunk`, then every parameter must equal its saved value within 1e-4
    (same quantisation allowance). The re-saved chunk is compared to the
    original, and `effSetChunk` is fed garbage to make sure it does not crash.
+6b. **MPE** (plugins that answer `effCanDo("mpcMPESettings")`). host-sim acts
+   as the MPC: the standard MPE parameters must be there; Get and Set through
+   `effVendorSpecific` 'MPEs' must round-trip (upper zone, channels 5..14, bend
+   24) and report each change with `audioMasterAutomate`; turning MPE on must
+   turn *MPE Parameter Lock* on; a too-small struct is refused; Multi Channel
+   becomes the Lower Zone; with the lock on a state load keeps the MIDI
+   Settings, with it off they come back. Then three notes play on channels 1..3
+   with per-note bend, pressure and CC 74, and must sound and stop after their
+   note-offs. (Check 6 turns the Param Locks off before it reloads the state.)
 7. **In-place processing** (effects only). The output is rendered once with
    separate input/output buffers and once with the *same* buffers for both,
    which is how JUCE-based hosts call `processReplacing`. If the in-place

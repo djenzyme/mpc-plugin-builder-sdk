@@ -2,9 +2,16 @@
 """mpc_remote.py - manage VST2 plugins on an Akai MPC over the network.
 
 Usage:
-    mpc_remote.py [ADDRESS] [options] [command ...]
+    mpc_remote.py [MPC] [options] [command ...]
 
-The MPC's address can also be given as --address ADDRESS (or the MPC_ADDRESS environment variable).
+MPC is the MPC's IP address, or a name that finds it on the network: its model ("MPC XL", "live iii"), host
+name ("mpc-xl.local") or serial number. Leave it out and the tool finds the MPCs on the network itself (with
+tools/mpc_discover.py): if there is exactly one, it uses it. It can also be given as --address (or the
+MPC_ADDRESS environment variable).
+
+    mpc_remote.py find                               list the MPCs on the network and whether each is ready
+    mpc_remote.py add plugins/MySynth                install on the only MPC on the network
+    mpc_remote.py "MPC XL" add plugins/MySynth       install on the MPC XL
 
     mpc_remote.py 192.168.1.50                       interactive menu
     mpc_remote.py 192.168.1.50 info                  show the device and its drives
@@ -22,7 +29,8 @@ Options:
     --password PW   SSH password if the MPC needs one (or set MPC_SSH_PASSWORD; avoids showing it in `ps`)
     --user NAME     SSH user (default root)
     --port N        SSH port (default 22)
-    --drive D       which drive to manage: its number, name or mount point (asked if several)
+    --drive D       which drive to manage: its number, name or mount point, or "auto" (the internal storage).
+                    Without it: the only drive; else asked, or the internal storage when there is no terminal
     --yes           do not ask for confirmation (remove / replace)
     --no-color      plain output (also honours NO_COLOR)
 
@@ -55,6 +63,9 @@ import threading
 import time
 import zipfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mpc_discover  # noqa: E402  (tools/mpc_discover.py)
+
 ILLEGAL_FILENAME_CHARS = '"#@,;:<>*^|?\\/'  # the exact set the MPC strips when it builds the folder name
 PLUGINS_DIR = "VST2 Plugins"
 INTERNAL_DRIVE_PREFIXES = ("az01-internal", "acvs-synths", "acvs-content", "nvme")
@@ -68,7 +79,7 @@ JUNK_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 MPC_SERVICE = "acvs"  # the systemd unit that runs the MPC application
 
 EXIT_OK, EXIT_FAIL, EXIT_SETUP = 0, 1, 2
-COMMANDS = ("info", "drives", "list", "doctor", "restart", "add", "update", "import", "remove", "export")
+COMMANDS = ("find", "info", "drives", "list", "doctor", "restart", "add", "update", "import", "remove", "export")
 
 # ----------------------------------------------------------------------------------------------
 # Terminal styling
@@ -794,6 +805,14 @@ def show_drives(drives):
 def pick_drive(drives, wanted, assume_yes):
     if not drives:
         return None
+    internal = [d for d in drives if d.recommended and d.writable]
+    if wanted and wanted.lower() == "auto":
+        if len(internal) == 1:
+            return internal[0]
+        if len(drives) == 1:
+            return drives[0]
+        raise UsageError("--drive auto: no single internal drive; choose one with --drive (%s)"
+                         % ", ".join("%d=%s" % (i, d.name) for i, d in enumerate(drives, 1)))
     if wanted:
         w = wanted.lower()
         for i, d in enumerate(drives, 1):
@@ -805,6 +824,9 @@ def pick_drive(drives, wanted, assume_yes):
         raise UsageError("No single drive matches '%s'. Drives: %s" % (wanted, ", ".join("%d=%s" % (i, d.name) for i, d in enumerate(drives, 1))))
     if len(drives) == 1:
         return drives[0]
+    if not interactive() and len(internal) == 1:
+        say("  %s %s" % (S.dim("•"), S.dim("several drives: using the internal storage (another: --drive N)")))
+        return internal[0]
     if not interactive():
         raise UsageError("Several drives found; choose one with --drive (%s)" % ", ".join("%d=%s" % (i, d.name) for i, d in enumerate(drives, 1)))
     say()
@@ -1145,9 +1167,10 @@ def build_tar(lp):
                 with open(path, "rb") as fh:
                     head = fh.read(4)
                 ti.mode = 0o755 if head == b"\x7fELF" else 0o644
+                rel_arc = arc[len(lp.folder) + 1:]
                 with open(path, "rb") as fh:
                     tf.addfile(ti, fh)
-                sizes[arc[len(lp.folder) + 1:]] = ti.size
+                sizes[rel_arc] = ti.size
 
         add(lp.path, lp.folder)
         for dirpath, dirnames, filenames in os.walk(lp.path):
@@ -1630,18 +1653,21 @@ def build_parser():
     p = argparse.ArgumentParser(prog="mpc_remote.py", description="Manage VST2 plugins on an Akai MPC over the network.",
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog="Run with just an address for an interactive menu.")
+    p.add_argument("--find-timeout", type=float, default=3.0, help="seconds to look for MPCs on the network (default 3)")
     p.add_argument("--address", "--host", dest="address", metavar="ADDRESS",
                    default=os.environ.get("MPC_ADDRESS") or os.environ.get("MPC_HOST"),
-                   help="IP address or name of the MPC; normally given as the first argument (or set MPC_ADDRESS)")
+                   help="IP address of the MPC, or its model, host name or serial number to find it on the network; "
+                        "normally the first argument (or set MPC_ADDRESS); leave out to find the only MPC on the network")
     for target, default in ((p, True), (common, False)):
         d = (lambda v: v) if default else (lambda v: argparse.SUPPRESS)
         target.add_argument("--password", default=d(None), help="SSH password if needed (or set MPC_SSH_PASSWORD)")
         target.add_argument("--user", default=d("root"), help="SSH user (default root)")
         target.add_argument("--port", type=int, default=d(22), help="SSH port (default 22)")
-        target.add_argument("--drive", default=d(None), help="drive number, name or mount point to manage")
+        target.add_argument("--drive", default=d(None), help='drive number, name or mount point to manage, or "auto" for the internal storage')
         target.add_argument("--yes", "-y", action="store_true", default=d(False), help="do not ask for confirmation")
         target.add_argument("--no-color", action="store_true", default=d(False), help="plain output")
     sub = p.add_subparsers(dest="command")
+    sub.add_parser("find", parents=[common], help="list the MPCs on the local network (needs no address)")
     sub.add_parser("info", parents=[common], help="show the MPC and its drives")
     sub.add_parser("drives", parents=[common], help="list drives")
     sub.add_parser("list", parents=[common], help="list installed plugins")
@@ -1678,14 +1704,11 @@ def main(argv=None):
     S = Style(color)
 
     banner()
-    host = host_arg or args.address
+    if args.command == "find":
+        return action_find(args.find_timeout)
+    host = resolve_target(host_arg or args.address, args.find_timeout)
     if not host:
-        if not interactive():
-            say("  %s %s" % (S.badc(S.bad), "Give the MPC's IP address as the first argument."))
-            return EXIT_USAGE_ERR
-        host = ask("MPC IP address")
-        if not host:
-            return EXIT_FAIL
+        return EXIT_SETUP
     converted = None
     if args.command == "import":  # converting needs no MPC, so do it first and keep the result even if the upload fails
         converted = action_convert(args.sources, args.out, args.zip, args.force)
@@ -1767,6 +1790,113 @@ def main(argv=None):
 
 
 EXIT_USAGE_ERR = EXIT_SETUP
+
+
+# ----------------------------------------------------------------------------------------------
+# Finding the MPC on the network
+# ----------------------------------------------------------------------------------------------
+
+IPV4_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+
+
+def find_devices(timeout):
+    with Step("Looking for MPCs on the network") as st:
+        try:
+            devices = mpc_discover.discover(timeout)
+        except OSError as e:
+            st.fail(str(e))
+            return None
+        st.done("%d found" % len(devices) if devices else "none found")
+    return devices
+
+
+def device_rows(devices):
+    rows = []
+    for d in devices:
+        status = S.good("ready") if d.ssh else S.warnc("developer mode off") if d.ssh is False else "?"
+        rows.append([S.bold(d.model), d.host, d.address or "?", d.serial, status])
+    return rows
+
+
+def show_devices(devices):
+    table(["MPC", "HOST", "ADDRESS", "SERIAL", "STATUS"], device_rows(devices))
+
+
+def none_found_panel():
+    fail_panel("No MPC found on the network", [
+        "• Is the MPC switched on and on the same Wi-Fi / Ethernet network as this computer?",
+        "• Guest Wi-Fi and some routers stop devices seeing each other (client isolation).",
+        "• Try again, or give the MPC's IP address: Preferences on the MPC, Wi-Fi tab (hold Shift) or Ethernet tab.",
+    ], "warn")
+
+
+def action_find(timeout):
+    devices = find_devices(timeout)
+    if devices is None:
+        return EXIT_SETUP
+    if not devices:
+        none_found_panel()
+        return EXIT_SETUP
+    say()
+    show_devices(devices)
+    if any(d.ssh is False for d in devices):
+        say()
+        say("  " + S.warnc("developer mode off") + ": the MPC is on the network but its SSH server is not on. "
+            "To set it up:")
+        for line in setup_steps()[:3]:
+            say("     " + line)
+    say()
+    say("  " + S.dim('Use one with:  mpc_remote.py "<model, host name or address>" <command>'))
+    return EXIT_OK
+
+
+def resolve_target(given, timeout):
+    """The address to connect to. An IPv4 address is used as is. Anything else, or nothing, looks on the network:
+    a name picks the MPC it matches (model, host name, serial); nothing picks the only MPC there. Returns None
+    (after saying why) when that is not possible."""
+    if given and IPV4_RE.match(given.strip()):
+        return given.strip()
+    devices = find_devices(timeout)
+    if devices is None:
+        return given
+    if given:
+        found = mpc_discover.match(devices, given)
+        if len(found) == 1:
+            d = found[0]
+            say("  %s %s matches %s" % (S.good(S.ok), S.bold(given), d.label))
+            return d.address or d.host
+        if len(found) > 1:
+            say()
+            fail_panel('"%s" matches more than one MPC' % given, [
+                "Name one of them by its host name, serial number or address:",
+            ], "warn")
+            show_devices(found)
+            return None
+        say("  %s %s" % (S.dim("•"), S.dim('no MPC on the network matches "%s"; trying it as a host name' % given)))
+        return given
+    if not devices:
+        say()
+        none_found_panel()
+        if interactive():
+            return ask("MPC IP address") or None
+        return None
+    if len(devices) == 1:
+        d = devices[0]
+        say("  %s Found %s" % (S.good(S.ok), S.bold(d.label)))
+        return d.address or d.host
+    say()
+    show_devices(devices)
+    say()
+    if interactive():
+        i = choose("Which MPC?", [(d.model, "%s  %s  %s" % (d.host, d.address, d.status)) for d in devices])
+        if i is None:
+            return None
+        return devices[i].address or devices[i].host
+    fail_panel("More than one MPC on the network", [
+        "Name one (model, host name, serial or address) as the first argument:",
+        '    mpc_remote.py "%s" list' % devices[0].host,
+    ], "warn")
+    return None
 
 if __name__ == "__main__":
     sys.exit(main())

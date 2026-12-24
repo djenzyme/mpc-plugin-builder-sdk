@@ -14,10 +14,14 @@ Every plugin is one folder, named after the manufacturer and plugin name:
 │   ├── <slug>-arm32.so      32-bit ARM build (MPC X, Live, Live II, One, One+, Key 61, Key 37, Force)
 │   └── <slug>-arm64.so      64-bit ARM build (MPC Live III, MPC XL, MPC Sample and later 64-bit products)
 ├── Content/                 optional: your own files (samples, wavetables, impulse responses, presets data)
+├── Presets/                 optional: MPC preset files, NNN-Group-Folder-Name.xpl (see presets.md)
 └── Plugin Skins/            optional: the touch-screen UI and knob mapping
     ├── TUI.json
     ├── Q-Links.json
-    └── *.png                images referenced by TUI.json
+    ├── GUI-Popout.json      optional: the MPC desktop software's plugin window (desktop-gui.md)
+    ├── GUI-ProgramEdit.json optional: its Program Edit panel (instruments; GUI.json serves both)
+    ├── *.png                images referenced by TUI.json and the GUI files
+    └── browser_images/      optional, instruments: soundsmode.png (Sounds mode tile), trackedit.png (Track Edit icon)
 ```
 
 Rules:
@@ -70,6 +74,8 @@ A JSON object. Unknown keys are ignored, so you may add `description`, `author`,
 | `uid` | yes (strongly) | string or int | The plugin's unique id. Must equal the `uniqueId` the binary reports. Write it as a four-character code string such as `"AcWb"`. A decimal integer, a decimal string, or a `"0x…"` hex string (max 10 characters) are also accepted. If missing or invalid the MPC makes one up from the file path, which will not match the loaded plugin, and projects will fail to find it later. |
 | `file32` | see note | string | Path, relative to the plugin folder, of the 32-bit ARM binary. |
 | `file64` | see note | string | Path, relative to the plugin folder, of the 64-bit ARM binary. |
+| `macOS-arm64`, `macOS-intel64` | no | string | Path, relative to the plugin folder, of the `.vst` bundle for the MPC desktop software on an Apple silicon or Intel Mac (`VST/macOS-arm64/<Name>.vst`). |
+| `windows-intel64`, `windows-arm64` | no | string | Path, relative to the plugin folder, of the `.dll` for the MPC desktop software on Intel/AMD or ARM Windows (`VST/windows-intel64/<slug>.dll`). |
 | `file` | see note | string | Single binary for both. Only used when neither `file32` nor `file64` is present. |
 | `format` | yes | string | Plugin format. Always `"vst2"` for now; the SDK writes it into every `plugin.json` so other formats can be added later. |
 | `kind` | no | `"instrument"` or `"effect"` | Default is instrument. Case-insensitive. |
@@ -77,13 +83,16 @@ A JSON object. Unknown keys are ignored, so you may add `description`, `author`,
 | `numInputs` | no | int | Audio inputs. Default 0. |
 | `numOutputs` | no | int | Audio outputs. Default 2. **Must be greater than 0** or the plugin never appears in the browser. |
 | `version` | no | string | Free text, e.g. `"1.0.0"`. |
+| `sdk-version` | no | string | The MPC Plugin SDK version the project was created with (from the SDK's `VERSION` file), e.g. `"1.2"`. Written by `tools/new_plugin.py`; informational, ignored by the MPC. |
 | `category` | no | string | Free text, e.g. `"Synth"`, `"Effect"`, `"Delay"`. |
+| `supportsMPE` | no | bool | `true` for an MPE instrument (`enableMpe()` in the code): the MPC shows an **MPE** pill on its Sounds mode tile and "MPE" beside its name in the plugin browser. A JSON boolean, not a string. `tools/new_plugin.py --mpe` puts it in the project; `tools/build.py` writes the output `plugin.json` from the code and warns if the project disagrees. See `mpe.md` ("The MPE badge"). |
 | `shortName` | no (effects: recommended) | string | MPC Sample only: the name shown where there is little room, at most 12 characters. Default: the first 12 characters of `name`. |
 | `knobs` | no (effects: recommended) | array | MPC Sample only: what Knob FX knobs 1–3 control, as up to 3 `{"parameter": <0-based index>, "label": "<text>"}` objects. See `knob-fx.md`. |
 | `shiftKnobs` | no (effects: recommended) | array | MPC Sample only: what knobs 1–3 control while SHIFT is held, same format. See `knob-fx.md`. |
 
 Binary selection rules:
 
+- The four desktop keys are only read by the MPC desktop software, which ignores `file32`/`file64`; standalone MPCs ignore the desktop keys. A plugin that lists libraries for particular builds but none for the build it is in is ignored there. `tools/build.py --desktop` writes these keys into the *output* folder's `plugin.json` (the project's own `plugin.json` does not need them).
 - If `file32` or `file64` is present, `file` is ignored. A 32-bit MPC uses only `file32`; a 64-bit MPC uses only `file64`. If the key for the current MPC is missing, the plugin is ignored on that MPC.
 - The path must exist, must be a file, must be relative, and must resolve inside the plugin folder (`../x.so` and absolute paths are rejected). Subfolders are fine.
 - Ship both builds. The SDK builds both from one source.
@@ -156,7 +165,9 @@ Optional. Lives at the root of the plugin folder.
 
 ## Plugin Skins
 
-The touch UI (`TUI.json`) and knob mapping (`Q-Links.json`). Both optional: without them the MPC shows a generic UI with 16 parameter sliders per page and maps the knobs in order. The MPC Sample does not use skins: its only UI is the 6 Knob FX parameters set by `knobs` and `shiftKnobs` in `plugin.json`. See `ui-guide.md` for the easy way (a short `ui.json` that the SDK turns into these files) and `ui-reference.md` for the full format.
+The touch UI (`TUI.json`) and knob mapping (`Q-Links.json`). Both optional: without them the MPC shows a generic UI with 16 parameter sliders per page and maps the knobs in order. The MPC Sample does not use skins: its only UI is the 6 Knob FX parameters set by `knobs` and `shiftKnobs` in `plugin.json`. See `ui-guide.md` for the easy way (a short `ui.json` that the SDK turns into these files) and `ui-reference.md` for the full format. The MPC desktop software also reads optional `GUI-Popout.json`, `GUI-ProgramEdit.json` and `GUI.json` (layouts for its plugin window and Program Edit panel; it shows `TUI.json` scaled down when they are absent); see `desktop-gui.md`.
+
+`Plugin Skins/browser_images/` holds an instrument's Sounds mode tile (`soundsmode.png`, 270 × 110) and Track Edit icon (`trackedit.png`, 64 × 64). The build copies them from the project's `browser_images/` folder; they are used even when there is no `TUI.json`. See `plugin-images.md`.
 
 Hardware-specific variants are allowed, for example `Q-Links - 8by1.json` for the Force's 8-in-a-row knob layout; the most specific matching file wins.
 

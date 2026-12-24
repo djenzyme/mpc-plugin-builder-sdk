@@ -32,6 +32,7 @@ If a host only provides two outputs the plugin falls back to Main (`ctx.numOutpu
 - `plugin.json` - `numOutputs` 4, `uid` "MxDr" equals `MPC_FOURCC('M','x','D','r')`.
 - `src/DrumSynth.cpp` - the plugin, ~300 lines.
 - `ui.json` - "KIT A" (kick, snare, clap, closed hat) and "KIT B" (open hat, toms, perc); Master and Routing appear on both pages.
+- `gui_layout.py` - writes `assets/GUI-Popout.json` (the plugin window in the MPC desktop software: a mixer of eight drum strips with Tune, Decay and Level, plus Routing and Master, 980 × 456 on screen) and `assets/GUI-ProgramEdit.json` (the Program Edit panel: the eight levels, Master and Routing). Run it after a build: `python examples/DrumSynth/gui_layout.py`. Without them the desktop would show the touch pages at 0.57 of their size, where the text is smaller than the desktop's 12 pt (`docs/ui-design.md`). Standalone MPCs ignore these files; see `docs/desktop-gui.md`.
 
 ## How the source is structured
 

@@ -25,6 +25,15 @@
 #else
   #include "../../framework/mpc_vst2_abi.h"
 #endif
+#if defined(__has_include)
+  #if __has_include("mpc_mpe.h")
+    #include "mpc_mpe.h"
+  #else
+    #include "../../framework/mpc_mpe.h"
+  #endif
+#else
+  #include "../../framework/mpc_mpe.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -172,6 +181,7 @@ struct Host
     double samplePos = 0.0;
     bool playing = false;
     bool verbose = false;
+    double tempo = 120.0;
     VstInt32 uid = 0;
     AEffect* effect = nullptr;
     int initialDelay = 0;
@@ -195,7 +205,7 @@ static void vlog(const char* fmt, ...)
 
 static void fillTimeInfo()
 {
-    const double tempo = 120.0;
+    const double tempo = g.tempo;
     VstTimeInfo& t = g.time;
     std::memset(&t, 0, sizeof(t));
     t.samplePos = g.samplePos;
@@ -644,6 +654,8 @@ struct ParamKind
 {
     std::string kind = "float";
     std::vector<std::string> choices;
+    bool hasRange = false;      // "int" only: the whole numbers shown at 0.0 and 1.0
+    long rangeMin = 0, rangeMax = 0;
 };
 
 static std::string trimmed(const std::string& s)
@@ -745,7 +757,11 @@ static ParamKind inferParamKind(AEffect* e, int i)
         for (const std::string& s : choices) if (!isNumberString(s)) { allNumbers = false; break; }
 
         if (choices.size() == 2 && isBoolPair(choices[0], choices[1])) { pk.kind = "bool"; pk.choices = choices; }
-        else if (allInts && consecutive) { pk.kind = "int"; }
+        else if (allInts && consecutive)
+        {
+            pk.kind = "int";
+            pk.hasRange = isIntegerString(choices.front(), &pk.rangeMin) && isIntegerString(choices.back(), &pk.rangeMax);
+        }
         else if (allNumbers && !allInts) { pk.kind = "float"; }   // e.g. a 1-decimal float with a tiny range
         else { pk.kind = "choice"; pk.choices = choices; }
         return pk;
@@ -754,6 +770,8 @@ static ParamKind inferParamKind(AEffect* e, int i)
     bool allInts = true;
     for (const std::string& s : fine64) if (!isIntegerString(s)) { allInts = false; break; }
     pk.kind = (allInts && set64.size() > 1) ? "int" : "float";
+    if (pk.kind == "int")
+        pk.hasRange = isIntegerString(fine64.front(), &pk.rangeMin) && isIntegerString(fine64.back(), &pk.rangeMax);
     return pk;
 }
 
@@ -840,6 +858,8 @@ static int runDump(const std::string& path)
            ", \"numInputs\": " + std::to_string((long)e->numInputs) +
            ", \"numOutputs\": " + std::to_string((long)e->numOutputs) +
            ", \"numPrograms\": " + std::to_string((long)std::max(1, (int)e->numPrograms)) + ",\n";
+    // "mpe": the plugin takes part in the MPC's MPE settings (framework/mpc_mpe.h); gen_ui adds its MPE settings page.
+    out += std::string("  \"mpe\": ") + (disp(e, effCanDo, 0, 0, (void*)mpc::kMpcMpeCanDo) > 0 ? "true" : "false") + ",\n";
     out += "  \"programs\": " + jsonStringArray(p.programs) + ",\n";
     out += "  \"params\": [";
     for (size_t i = 0; i < entries.size(); ++i)
@@ -849,7 +869,9 @@ static int runDump(const std::string& path)
         out += "{\"index\": " + std::to_string(i) + ", \"id\": null, \"name\": " + jsonStr(en.name) +
                ", \"label\": " + jsonStr(en.label) + ", \"display\": " + jsonStr(en.display) +
                ", \"default\": " + jsonFloat(en.def) + ", \"automatable\": " + (en.automatable ? "true" : "false") +
-               ", \"kind\": " + jsonStr(en.kind.kind) + ", \"choices\": " + jsonStringArray(en.kind.choices) + "}";
+               ", \"kind\": " + jsonStr(en.kind.kind) + ", \"choices\": " + jsonStringArray(en.kind.choices) +
+               (en.kind.hasRange ? ", \"min\": " + std::to_string(en.kind.rangeMin) +
+                                   ", \"max\": " + std::to_string(en.kind.rangeMax) : std::string()) + "}";
     }
     out += entries.empty() ? "]\n" : "\n  ]\n";
     out += "}\n";
@@ -858,6 +880,169 @@ static int runDump(const std::string& path)
     std::fputs(out.c_str(), stdout);
     std::fflush(stdout);
     return rep.fails ? 1 : 0;
+}
+
+// ===========================================================================
+// describe / state (used by tools/presets.py)
+// ===========================================================================
+
+static const int kSdkToolsMagic = 0x4D506373;   // 'MPcs', see framework/mpc_plugin.h
+
+// The plugin's own JSON description (every parameter's id, kind, range and default, and its built-in programs), asking
+// it through the SDK tools interface. Empty if the plugin was not built with a framework that has it.
+static std::string sdkDescribe(AEffect* e)
+{
+    void* ptr = nullptr;
+    VstIntPtr n = disp(e, effVendorSpecific, kSdkToolsMagic, 1, &ptr);
+    if (n <= 0 || ptr == nullptr) return std::string();
+    return std::string(static_cast<const char*>(ptr), (size_t)n);
+}
+
+static int runDescribe(const std::string& path)
+{
+    Report rep;
+    rep.print = false;
+    Plug p;
+    p.path = path;
+    if (!mpcLoad(p, rep, 44100.0, 128))
+    {
+        std::fprintf(stderr, "host_sim: could not load %s (see FAIL lines above)\n", path.c_str());
+        return 1;
+    }
+    setPhase("describe");
+    std::string j = sdkDescribe(p.e);
+    // The VST2 facts the host sees, which presets are checked against.
+    std::string out;
+    if (j.empty())
+    {
+        std::fprintf(stderr, "host_sim: this plugin does not answer the SDK tools query: rebuild it with this version of the SDK\n");
+        mpcClose(p);
+        return 1;
+    }
+    out = j.substr(0, j.size() - 1) + ",\"vst\":{\"uniqueID\":" + std::to_string((long long)(uint32_t)p.e->uniqueID) +
+          ",\"version\":" + std::to_string((long)p.e->version) + ",\"numPrograms\":" + std::to_string((long)p.e->numPrograms) +
+          ",\"numParams\":" + std::to_string((long)p.e->numParams) + ",\"hasChunks\":" + (p.hasChunks ? "true" : "false") + "}}\n";
+    mpcClose(p);
+    std::fputs(out.c_str(), stdout);
+    std::fflush(stdout);
+    return 0;
+}
+
+static const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static std::string b64encode(const uint8_t* d, size_t n)
+{
+    std::string o;
+    for (size_t i = 0; i < n; i += 3)
+    {
+        uint32_t v = (uint32_t)d[i] << 16 | (i + 1 < n ? (uint32_t)d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
+        o += kB64[(v >> 18) & 63]; o += kB64[(v >> 12) & 63];
+        o += i + 1 < n ? kB64[(v >> 6) & 63] : '='; o += i + 2 < n ? kB64[v & 63] : '=';
+    }
+    return o;
+}
+
+static bool b64decode(const std::string& s, std::vector<uint8_t>& out)
+{
+    out.clear();
+    uint32_t acc = 0; int bits = 0;
+    for (char c : s)
+    {
+        if (c == '=' || c == '\n' || c == '\r' || c == ' ') continue;
+        const char* q = std::strchr(kB64, c);
+        if (!q || c == 0) return false;
+        acc = acc << 6 | (uint32_t)(q - kB64); bits += 6;
+        if (bits >= 8) { bits -= 8; out.push_back((uint8_t)(acc >> bits)); acc &= (1u << bits) - 1; }
+    }
+    return true;
+}
+
+// state: lines on stdin, answers on stdout (one per line), so no JSON parser is needed here.
+//   BUILD <plain value per parameter, in order>   ->  CHUNK <base64 of effGetChunk(0) after setting those values>
+//   READ <base64 chunk>                          ->  VALUES <plain value per parameter after effSetChunk(0, chunk)>
+//   Each starts from a freshly loaded plugin state (its defaults), so lines do not affect each other.
+static int runState(const std::string& path)
+{
+    Report rep;
+    rep.print = false;
+    Plug p;
+    p.path = path;
+    if (!mpcLoad(p, rep, 44100.0, 128))
+    {
+        std::fprintf(stderr, "host_sim: could not load %s (see FAIL lines above)\n", path.c_str());
+        return 1;
+    }
+    AEffect* e = p.e;
+    if (sdkDescribe(e).empty())
+    {
+        std::fprintf(stderr, "host_sim: this plugin does not answer the SDK tools query: rebuild it with this version of the SDK\n");
+        mpcClose(p);
+        return 1;
+    }
+    if (!p.hasChunks)
+    {
+        std::fprintf(stderr, "host_sim: the plugin does not use chunks (effFlagsProgramChunks), so there is no state to put in a preset\n");
+        mpcClose(p);
+        return 1;
+    }
+    // The state the plugin starts in, to come back to for every line.
+    std::vector<uint8_t> base;
+    {
+        void* ptr = nullptr;
+        VstIntPtr n = disp(e, effGetChunk, 0, 0, &ptr);
+        if (n > 0 && ptr) base.assign((const uint8_t*)ptr, (const uint8_t*)ptr + n);
+    }
+    const int numParams = e->numParams;
+    char* line = nullptr;
+    size_t cap = 0;
+    ssize_t len;
+    int status = 0;
+    // getline needs <stdio.h>; lines can be long (a chunk is a few KB)
+    while ((len = getline(&line, &cap, stdin)) >= 0)
+    {
+        std::string text(line, (size_t)len);
+        while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+        if (text.empty()) continue;
+        if (!base.empty()) disp(e, effSetChunk, 0, (VstIntPtr)base.size(), base.data());
+        if (text.compare(0, 6, "BUILD ") == 0)
+        {
+            std::vector<float> vals((size_t)numParams, 0.0f);
+            const char* c = text.c_str() + 6;
+            for (int i = 0; i < numParams; ++i)
+            {
+                char* end = nullptr;
+                vals[(size_t)i] = std::strtof(c, &end);
+                if (end == c) { std::fprintf(stderr, "host_sim: BUILD needs %d values\n", numParams); status = 1; break; }
+                c = end;
+            }
+            if (status) break;
+            std::vector<uint8_t> buf(sizeof(int32_t) + sizeof(float) * (size_t)numParams);
+            int32_t n = numParams;
+            std::memcpy(buf.data(), &n, sizeof(n));
+            std::memcpy(buf.data() + sizeof(n), vals.data(), sizeof(float) * (size_t)numParams);
+            disp(e, effVendorSpecific, kSdkToolsMagic, 2, buf.data());
+            void* ptr = nullptr;
+            VstIntPtr got = disp(e, effGetChunk, 0, 0, &ptr);
+            if (got <= 0 || !ptr) { std::fprintf(stderr, "host_sim: effGetChunk returned nothing\n"); status = 1; break; }
+            std::printf("CHUNK %s\n", b64encode((const uint8_t*)ptr, (size_t)got).c_str());
+        }
+        else if (text.compare(0, 5, "READ ") == 0)
+        {
+            std::vector<uint8_t> chunk;
+            if (!b64decode(text.substr(5), chunk) || chunk.empty()) { std::printf("ERROR bad base64\n"); std::fflush(stdout); continue; }
+            disp(e, effSetChunk, 0, (VstIntPtr)chunk.size(), chunk.data());
+            std::vector<float> plain((size_t)numParams, 0.0f);
+            disp(e, effVendorSpecific, kSdkToolsMagic, 3, plain.data());
+            std::printf("VALUES");
+            for (int i = 0; i < numParams; ++i) std::printf(" %.9g", (double)plain[(size_t)i]);
+            std::printf("\n");
+        }
+        else { std::fprintf(stderr, "host_sim: unknown state command: %s\n", text.c_str()); status = 1; break; }
+        std::fflush(stdout);
+    }
+    std::free(line);
+    mpcClose(p);
+    return status;
 }
 
 // ===========================================================================
@@ -1084,6 +1269,131 @@ struct TestOptions
     unsigned seed = 1234;
 };
 
+// The MPC's side of the MPE settings extension: Get and Set through effVendorSpecific, as the MPC does when a plugin
+// is assigned to a track (see framework/mpc_mpe.h and docs/mpe.md).
+static VstIntPtr mpeGet(AEffect* e, mpc::MpcMpeSettingsData& d)
+{
+    std::memset(&d, 0, sizeof(d));
+    d.structSize = (int32_t)sizeof(d);
+    return disp(e, effVendorSpecific, mpc::kMpcMpeExtensionMagic, mpc::kMpcMpeGet, &d);
+}
+
+static VstIntPtr mpeSet(AEffect* e, int enabled, int mode, int first, int last, int bend)
+{
+    mpc::MpcMpeSettingsData d;
+    std::memset(&d, 0, sizeof(d));
+    d.structSize = (int32_t)sizeof(d);
+    d.version = mpc::kMpcMpeExtensionVersion;
+    d.enabled = enabled; d.channelMode = mode; d.firstNoteChannel = first; d.lastNoteChannel = last; d.bendRange = bend;
+    return disp(e, effVendorSpecific, mpc::kMpcMpeExtensionMagic, mpc::kMpcMpeSet, &d);
+}
+
+static int paramIndexByName(const Plug& p, const char* name)
+{
+    for (size_t i = 0; i < p.paramNames.size(); ++i) if (p.paramNames[i] == name) return (int)i;
+    return -1;
+}
+
+static void checkMpe(Plug& p, Report& rep, Renderer& r, const TestOptions& opt, int numParams)
+{
+    AEffect* e = p.e;
+    setPhase("MPE settings extension");
+    const char* standard[] = {"MPE Parameter Lock", "MPE On", "MPE Zone", "MPE Channels", "MPE Bend Range",
+                              "MPE Perf Param Lock", "MPE Press On", "MPE Slide On"};
+    int missing = 0;
+    for (const char* n : standard)
+        if (paramIndexByName(p, n) < 0) { ++missing; rep.fail("MPE: the standard parameter \"%s\" is missing (use enableMpe())", n); }
+    if (!missing) rep.pass("MPE: the standard MIDI Settings and MPE Performance parameters are present");
+    const int lockIdx = paramIndexByName(p, "MPE Parameter Lock"), zoneIdx = paramIndexByName(p, "MPE Zone");
+
+    mpc::MpcMpeSettingsData d;
+    if (mpeGet(e, d) != 1) { rep.fail("MPE: Get (effVendorSpecific 'MPEs', %d) did not return 1", (int)mpc::kMpcMpeGet); return; }
+    rep.pass("MPE: Get returns the plugin's settings (MPE %s, %s zone, channels %d..%d, bend range %d)",
+             d.enabled ? "on" : "off", d.channelMode == mpc::kMpcMpeUpperZone ? "upper" : "lower",
+             (int)d.firstNoteChannel, (int)d.lastNoteChannel, (int)d.bendRange);
+
+    // Too small a struct must be refused (an older or broken host).
+    {
+        mpc::MpcMpeSettingsData small;
+        std::memset(&small, 0, sizeof(small));
+        small.structSize = 8;
+        if (disp(e, effVendorSpecific, mpc::kMpcMpeExtensionMagic, mpc::kMpcMpeGet, &small) == 0) rep.pass("MPE: a struct that is too small is refused");
+        else rep.fail("MPE: Get accepted a struct of 8 bytes");
+    }
+
+    // Set an Upper Zone of 10 channels (5..14) with a 24 semitone bend range, as the MPC would.
+    const long automateBefore = g.automateCalls;
+    if (mpeSet(e, 1, mpc::kMpcMpeUpperZone, 5, 15, 24) != 1) { rep.fail("MPE: Set did not return 1"); return; }
+    mpeGet(e, d);
+    if (d.enabled == 1 && d.channelMode == mpc::kMpcMpeUpperZone && d.firstNoteChannel == 5 && d.lastNoteChannel == 14 && d.bendRange == 24)
+        rep.pass("MPE: Set then Get round-trips (upper zone, channels 5..14, bend range 24)");
+    else
+        rep.fail("MPE: after Set(on, upper, first 5, bend 24) Get returned on %d mode %d first %d last %d bend %d",
+                 (int)d.enabled, (int)d.channelMode, (int)d.firstNoteChannel, (int)d.lastNoteChannel, (int)d.bendRange);
+    if (g.automateCalls > automateBefore) rep.pass("MPE: Set told the host about the changed parameters (%ld audioMasterAutomate calls)", g.automateCalls - automateBefore);
+    else rep.fail("MPE: Set changed parameters without audioMasterAutomate (the MPC screen would not update)");
+    if (lockIdx >= 0)
+    {
+        if (getParam(e, lockIdx) >= 0.5f) rep.pass("MPE: turning MPE on through Set also turned \"MPE Parameter Lock\" on");
+        else rep.fail("MPE: turning MPE on through Set left \"MPE Parameter Lock\" off");
+    }
+    // Multi Channel is treated as the Lower Zone, lastNoteChannel giving the number of channels.
+    mpeSet(e, 1, mpc::kMpcMpeMultiChannel, 0, 7, 48);
+    mpeGet(e, d);
+    if (d.channelMode == mpc::kMpcMpeLowerZone && d.lastNoteChannel == 7) rep.pass("MPE: Multi Channel is treated as the Lower Zone (channels 1..7)");
+    else rep.fail("MPE: Set(Multi Channel, last 7) gave mode %d channels %d..%d", (int)d.channelMode, (int)d.firstNoteChannel, (int)d.lastNoteChannel);
+
+    // Param Lock: with the lock on, loading a state keeps the MIDI Settings; with it off, the state's values return.
+    if (p.hasChunks && lockIdx >= 0 && zoneIdx >= 0)
+    {
+        setPhase("MPE Parameter Lock");
+        mpeSet(e, 1, mpc::kMpcMpeUpperZone, 3, 15, 48);           // upper zone, lock on
+        void* ptr = nullptr;
+        VstIntPtr n = disp(e, effGetChunk, 0, 0, &ptr);
+        std::vector<uint8_t> upper;
+        if (n > 0 && ptr) upper.assign((const uint8_t*)ptr, (const uint8_t*)ptr + n);
+        setParam(e, zoneIdx, 0.0f);                                 // user picks the lower zone
+        disp(e, effSetChunk, 0, (VstIntPtr)upper.size(), upper.data());
+        const bool kept = getParam(e, zoneIdx) < 0.5f;
+        setParam(e, lockIdx, 0.0f);
+        setParam(e, zoneIdx, 0.0f);
+        disp(e, effSetChunk, 0, (VstIntPtr)upper.size(), upper.data());   // the saved state has the lock on, zone upper
+        const bool restored = getParam(e, zoneIdx) >= 0.5f;
+        if (kept && restored) rep.pass("MPE: Parameter Lock keeps the MIDI Settings when a state loads, and only then");
+        else rep.fail("MPE: Parameter Lock: %s", !kept ? "a state load changed the zone while the lock was on" : "with the lock off, the saved zone did not come back");
+    }
+
+    // Play MPE: lower zone, 15 channels, 48 semitones. Three notes on channels 1..3, each with its own bend,
+    // pressure and slide sent before its note-on (as the MPC does), then moving while they sound.
+    setPhase("MPE MIDI");
+    mpeSet(e, 1, mpc::kMpcMpeLowerZone, 1, 15, 48);
+    std::vector<MidiEv> ev;
+    const long on = (long)(0.05 * opt.sr), mid = (long)(0.25 * opt.sr), off = (long)(0.5 * opt.sr);
+    const int notes[3] = {60, 64, 67};
+    for (int k = 0; k < 3; ++k)
+    {
+        const uint8_t ch = (uint8_t)(1 + k);
+        ev.push_back({on, (uint8_t)(0xE0 | ch), 0, 64});          // centred bend
+        ev.push_back({on, (uint8_t)(0xB0 | ch), 74, 64});         // slide
+        ev.push_back({on, (uint8_t)(0xD0 | ch), 0, 0});           // pressure
+        ev.push_back({on, (uint8_t)(0x90 | ch), (uint8_t)notes[k], 100});
+        ev.push_back({mid, (uint8_t)(0xE0 | ch), 0, (uint8_t)(64 + 8 * k)});   // each note bends by a different amount
+        ev.push_back({mid, (uint8_t)(0xD0 | ch), (uint8_t)(40 * k + 20), 0});
+        ev.push_back({mid, (uint8_t)(0xB0 | ch), 74, (uint8_t)(30 * k + 10)});
+        ev.push_back({off, (uint8_t)(0x80 | ch), (uint8_t)notes[k], 0});
+    }
+    ev.push_back({mid, 0xE0, 0, 72});                              // zone-wide bend on the master channel
+    std::sort(ev.begin(), ev.end(), [](const MidiEv& a, const MidiEv& b) { return a.frame < b.frame; });
+    mpcReprepare(p, opt.block);
+    PassResult pr = r.run("render (MPE notes)", 1.6, opt.block, ev, false, false, false, nullptr);
+    checkAudio(rep, "MPE pass", pr.all);
+    if (pr.all.peak <= 0.0) rep.warn("MPE: no sound from notes on MPE channels 1..3 (does the plugin ignore notes on other channels?)");
+    else rep.pass("MPE: notes on channels 1..3 with per-note bend, pressure and slide sound (peak %.2f dBFS)", toDb(pr.all.peak));
+    if (pr.tail.peak > 0.01) rep.warn("MPE: still sounding %.1f dBFS 1 s after the note-offs (are note-offs matched by channel?)", toDb(pr.tail.peak));
+    else rep.pass("MPE: the notes stopped after their note-offs on their own channels");
+    (void)numParams;
+}
+
 static int runTest(const std::string& path, const TestOptions& opt)
 {
     Report rep;
@@ -1243,6 +1553,10 @@ static int runTest(const std::string& path, const TestOptions& opt)
             rep.info("state chunk is %ld bytes", (long)n);
 
             for (int i = 0; i < numParams; ++i) setParam(e, i, uni(rng));
+            // An MPE plugin's Parameter Locks keep their groups when a state loads (that is their job, checked in
+            // the MPE check below); turn them off so this check sees every parameter come back.
+            for (const char* lockName : {"MPE Parameter Lock", "MPE Perf Param Lock"})
+                if (int li = paramIndexByName(p, lockName); li >= 0) setParam(e, li, 0.0f);
             std::vector<MidiEv> none;
             r.run("render (after randomising parameters)", 2.0 * opt.block / opt.sr, opt.block, none, !instrument, false, false, nullptr);
 
@@ -1282,6 +1596,19 @@ static int runTest(const std::string& path, const TestOptions& opt)
             rep.pass("effSetChunk tolerated invalid data without crashing (returned %ld)", (long)jr);
             disp(e, effSetChunk, 0, n, saved.data());
         }
+    }
+
+    // ---- MPE: the MPC's MPE settings extension (framework/mpc_mpe.h) --------
+    {
+        VstIntPtr canMpe = disp(e, effCanDo, 0, 0, (void*)mpc::kMpcMpeCanDo);
+        if (canMpe > 0)
+        {
+            rep.section("Check: MPE settings extension and MPE MIDI");
+            restoreDefaults();
+            checkMpe(p, rep, r, opt, numParams);
+        }
+        else if (instrument && disp(e, effCanDo, 0, 0, (void*)"MPE") > 0)
+            rep.info("plugin answers effCanDo(\"MPE\") but not \"%s\": the MPC cannot set its MPE zone and bend range", mpc::kMpcMpeCanDo);
     }
 
     // ---- (7) in-place processing (JUCE hosts pass the same buffers) ----------
@@ -1378,6 +1705,348 @@ static int runTest(const std::string& path, const TestOptions& opt)
 }
 
 // ===========================================================================
+// render: play a phrase (instruments) or a test signal (effects) through the plugin with chosen settings, and
+// write the result to a WAV file. For listening to presets and checking levels, not a pass/fail test.
+// ===========================================================================
+
+struct RenderOptions
+{
+    std::string out, input = "drums";
+    double seconds = 6.0, sr = 44100.0, bpm = 120.0;
+    int block = 128, program = -1;
+    bool playing = true, bits24 = false;
+    std::vector<std::string> sets;
+    std::vector<std::pair<double, std::string>> at;   // --at t:Name=V (seconds, applied at that block)
+    std::vector<MidiEv> midi;
+    bool midiGiven = false;
+};
+
+// Reads a 16-, 24- or 32-bit (float) PCM WAV into interleaved stereo floats.
+static bool readWavStereo(const std::string& path, std::vector<float>& out, int& rate)
+{
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::vector<uint8_t> d;
+    uint8_t buf[65536];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) d.insert(d.end(), buf, buf + n);
+    std::fclose(f);
+    if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4) || std::memcmp(d.data() + 8, "WAVE", 4)) return false;
+    auto u16 = [&](size_t o) { return (unsigned)d[o] | ((unsigned)d[o + 1] << 8); };
+    auto u32 = [&](size_t o) { return (uint32_t)u16(o) | ((uint32_t)u16(o + 2) << 16); };
+    int fmt = 0, ch = 0, bits = 0;
+    size_t pos = 12;
+    while (pos + 8 <= d.size())
+    {
+        uint32_t len = u32(pos + 4);
+        if (!std::memcmp(d.data() + pos, "fmt ", 4) && len >= 16)
+        {
+            fmt = (int)u16(pos + 8); ch = (int)u16(pos + 10); rate = (int)u32(pos + 12); bits = (int)u16(pos + 22);
+            if (fmt == 0xFFFE && len >= 26) fmt = (int)u16(pos + 32);
+        }
+        else if (!std::memcmp(d.data() + pos, "data", 4) && ch > 0)
+        {
+            const size_t bytes = (size_t)bits / 8, frames = std::min<size_t>(len, d.size() - pos - 8) / (bytes * (size_t)ch);
+            out.assign(frames * 2, 0.0f);
+            for (size_t i = 0; i < frames; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    const size_t o = pos + 8 + (i * (size_t)ch + (size_t)std::min(c, ch - 1)) * bytes;
+                    float v = 0.0f;
+                    if (fmt == 3 && bits == 32) std::memcpy(&v, d.data() + o, 4);
+                    else if (bits == 16) v = (float)(int16_t)u16(o) / 32768.0f;
+                    else if (bits == 24) v = (float)((int32_t)(((uint32_t)d[o] << 8) | ((uint32_t)d[o + 1] << 16) | ((uint32_t)d[o + 2] << 24)) >> 8) / 8388608.0f;
+                    else if (bits == 32) v = (float)(int32_t)u32(o) / 2147483648.0f;
+                    out[i * 2 + (size_t)c] = v;
+                }
+            return true;
+        }
+        pos += 8 + len + (len & 1);
+    }
+    return false;
+}
+
+// Built-in test material for effects, stereo interleaved, at -10..-6 dBFS peaks.
+static std::vector<float> makeInput(const std::string& kind, double seconds, double sr, double bpm, std::string& err)
+{
+    const size_t frames = (size_t)std::llround(seconds * sr);
+    std::vector<float> o(frames * 2, 0.0f);
+    std::mt19937 rng(777);
+    auto noise = [&]() { return (float)(rng() & 0xffffff) / 8388608.0f - 1.0f; };
+    const double beat = 60.0 / bpm * sr;
+    if (kind == "silence") return o;
+    if (kind == "tone")
+    {
+        for (size_t i = 0; i < frames; ++i) o[2 * i] = o[2 * i + 1] = 0.3f * (float)std::sin(2.0 * M_PI * 220.0 * (double)i / sr);
+        return o;
+    }
+    if (kind == "noise")   // pink-ish noise bursts, half a beat on, one and a half off
+    {
+        float b0 = 0, b1 = 0, b2 = 0;
+        for (size_t i = 0; i < frames; ++i)
+        {
+            const float w = noise();
+            b0 = 0.99765f * b0 + w * 0.0990460f; b1 = 0.96300f * b1 + w * 0.2965164f; b2 = 0.57000f * b2 + w * 1.0526913f;
+            const double ph = std::fmod((double)i, 2.0 * beat);
+            const float gate = ph < 0.5 * beat ? 1.0f : 0.0f;
+            o[2 * i] = o[2 * i + 1] = 0.35f * gate * (b0 + b1 + b2 + w * 0.1848f) * 0.3f;
+        }
+        return o;
+    }
+    if (kind == "drums")   // kick on 1 and 3, snare on 2 and 4, closed hats in 8ths, an open hat on the last 8th
+    {
+        float hpPrev = 0, hpOut = 0;
+        for (size_t i = 0; i < frames; ++i)
+        {
+            const double t = (double)i;
+            const double inBar = std::fmod(t, 4.0 * beat);
+            const double k = std::fmod(inBar, 2.0 * beat) / sr;                      // kick: beats 1, 3
+            float v = 0.0f;
+            if (k < 0.5) { const double f = 45.0 + 110.0 * std::exp(-k * 30.0); v += 0.55f * (float)(std::sin(2.0 * M_PI * f * k) * std::exp(-k * 7.0)); }
+            const double sn = std::fmod(inBar + beat, 2.0 * beat) / sr;              // snare: beats 2, 4
+            if (sn < 0.3) v += (float)((0.25 * noise() + 0.2 * std::sin(2.0 * M_PI * 185.0 * sn)) * std::exp(-sn * 18.0));
+            const double h = std::fmod(inBar, 0.5 * beat) / sr;                      // hats: 8ths
+            const bool open = inBar >= 3.5 * beat;
+            const float hn = noise();
+            hpOut = 0.92f * (hpOut + hn - hpPrev); hpPrev = hn;                      // crude high-pass
+            if (h < (open ? 0.25 : 0.05)) v += (float)(0.18 * hpOut * std::exp(-h * (open ? 9.0 : 70.0)));
+            o[2 * i] = o[2 * i + 1] = v * 0.8f;
+        }
+        return o;
+    }
+    if (kind == "pluck" || kind == "keys")   // an arpeggio of plucked notes (Karplus-Strong), A minor
+    {
+        const int notes[8] = {57, 60, 64, 69, 72, 69, 64, 60};
+        std::vector<float> line(4096, 0.0f);
+        int len = 1, w = 0; float last = 0;
+        for (size_t i = 0; i < frames; ++i)
+        {
+            const double step = 0.5 * beat;
+            const long idx = (long)((double)i / step);
+            if ((double)i - (double)idx * step < 1.0)
+            {
+                const double hz = 440.0 * std::pow(2.0, (notes[idx % 8] - 69) / 12.0);
+                len = std::max(2, (int)(sr / hz)); w = 0;
+                for (int j = 0; j < len; ++j) line[(size_t)j] = noise() * 0.5f;
+            }
+            const int r = (w + 1) % len;
+            const float y = 0.5f * (line[(size_t)w] + line[(size_t)r]) * 0.996f;
+            line[(size_t)w] = y; w = r;
+            last = 0.7f * last + 0.3f * y;
+            o[2 * i] = o[2 * i + 1] = y * 0.9f;
+        }
+        (void)last;
+        return o;
+    }
+    if (kind == "pad")   // a slow chord progression of detuned saws, low-passed
+    {
+        const int chords[4][3] = {{57, 60, 64}, {53, 57, 60}, {48, 52, 55}, {55, 59, 62}};
+        double ph[6] = {0, 0, 0, 0, 0, 0};
+        float lpL = 0, lpR = 0;
+        for (size_t i = 0; i < frames; ++i)
+        {
+            const int c = (int)((double)i / (4.0 * beat)) % 4;
+            float l = 0, r = 0;
+            for (int v = 0; v < 6; ++v)
+            {
+                const double hz = 440.0 * std::pow(2.0, (chords[c][v % 3] - 69) / 12.0) * (v < 3 ? 1.003 : 0.997);
+                ph[v] += hz / sr; if (ph[v] >= 1.0) ph[v] -= 1.0;
+                const float s = (float)(2.0 * ph[v] - 1.0);
+                if (v < 3) l += s; else r += s;
+            }
+            lpL += 0.05f * (l - lpL); lpR += 0.05f * (r - lpR);
+            o[2 * i] = lpL * 0.12f; o[2 * i + 1] = lpR * 0.12f;
+        }
+        return o;
+    }
+    int rate = 0;
+    if (!readWavStereo(kind, o, rate)) { err = "cannot read input \"" + kind + "\" (built-in inputs: drums, pluck, pad, tone, noise, silence; or a WAV file)"; return {}; }
+    if (rate != (int)sr) std::fprintf(stderr, "host_sim: note: %s is %d Hz, rendering at %g Hz without resampling\n", kind.c_str(), rate, sr);
+    o.resize(frames * 2, 0.0f);
+    return o;
+}
+
+static bool writeWavFloat(const std::string& path, const std::vector<float>& data, int sampleRate, bool bits24)
+{
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) std::fputc((v >> (8 * i)) & 0xff, f); };
+    auto u16 = [&](uint16_t v) { for (int i = 0; i < 2; ++i) std::fputc((v >> (8 * i)) & 0xff, f); };
+    const int bps = bits24 ? 3 : 2;
+    uint32_t bytes = (uint32_t)(data.size() * (size_t)bps);
+    std::fwrite("RIFF", 1, 4, f); u32(36 + bytes); std::fwrite("WAVE", 1, 4, f);
+    std::fwrite("fmt ", 1, 4, f); u32(16); u16(1); u16(2); u32((uint32_t)sampleRate);
+    u32((uint32_t)(sampleRate * 2 * bps)); u16((uint16_t)(2 * bps)); u16((uint16_t)(8 * bps));
+    std::fwrite("data", 1, 4, f); u32(bytes);
+    for (float x : data)
+    {
+        const float c = std::max(-1.0f, std::min(1.0f, std::isfinite(x) ? x : 0.0f));
+        if (bits24) { const int32_t v = (int32_t)std::lround(c * 8388607.0f); std::fputc(v & 0xff, f); std::fputc((v >> 8) & 0xff, f); std::fputc((v >> 16) & 0xff, f); }
+        else u16((uint16_t)(int16_t)std::lround(c * 32767.0f));
+    }
+    std::fclose(f);
+    return true;
+}
+
+// "t:note:vel:dur,..." (seconds) -> note on/off events; "t:cc:value" with --cc; "t:value" (-1..1) with --bend.
+static bool parseEvents(const std::string& spec, const char* what, double sr, std::vector<MidiEv>& ev)
+{
+    size_t pos = 0;
+    while (pos < spec.size())
+    {
+        size_t comma = spec.find(',', pos);
+        std::string tok = spec.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+        pos = comma == std::string::npos ? spec.size() : comma + 1;
+        if (tok.empty()) continue;
+        std::vector<double> f;
+        size_t p2 = 0;
+        while (p2 <= tok.size())
+        {
+            size_t c = tok.find(':', p2);
+            f.push_back(std::atof(tok.substr(p2, c == std::string::npos ? std::string::npos : c - p2).c_str()));
+            if (c == std::string::npos) break;
+            p2 = c + 1;
+        }
+        const long t = (long)std::llround(f[0] * sr);
+        if (!std::strcmp(what, "notes") && f.size() == 4)
+        {
+            const int n = std::max(0, std::min(127, (int)f[1])), v = std::max(1, std::min(127, (int)f[2]));
+            ev.push_back({t, 0x90, (uint8_t)n, (uint8_t)v});
+            ev.push_back({(long)std::llround((f[0] + f[3]) * sr), 0x80, (uint8_t)n, 0});
+        }
+        else if (!std::strcmp(what, "cc") && f.size() == 3)
+            ev.push_back({t, 0xB0, (uint8_t)std::max(0, std::min(127, (int)f[1])), (uint8_t)std::max(0, std::min(127, (int)f[2]))});
+        else if (!std::strcmp(what, "bend") && f.size() == 2)
+        {
+            const int raw = std::max(0, std::min(16383, (int)std::lround((f[1] + 1.0) * 8192.0)));
+            ev.push_back({t, 0xE0, (uint8_t)(raw & 0x7f), (uint8_t)(raw >> 7)});
+        }
+        else { std::fprintf(stderr, "host_sim: bad --%s entry \"%s\"\n", what, tok.c_str()); return false; }
+    }
+    return true;
+}
+
+static int runRender(const std::string& path, RenderOptions opt)
+{
+    Report rep;
+    rep.print = false;
+    g.sampleRate = opt.sr;
+    g.blockSize = opt.block;
+    g.tempo = opt.bpm;
+    g.playing = opt.playing;
+    Plug p;
+    p.path = path;
+    if (!mpcLoad(p, rep, opt.sr, opt.block)) return 1;
+    mpcPrepare(p, opt.sr, opt.block);
+    AEffect* e = p.e;
+
+    if (opt.program >= 0)
+    {
+        if (opt.program >= e->numPrograms) { std::fprintf(stderr, "host_sim: --program %d: the plugin has %d programs\n", opt.program, e->numPrograms); return 1; }
+        disp(e, effSetProgram, 0, opt.program);
+    }
+    // Sets a parameter by its screen name, as the MPC's "type a value" does (effString2Parameter).
+    auto setByName = [&](const std::string& kv, const char* opt) -> bool
+    {
+        const size_t eq = kv.find('=');
+        if (eq == std::string::npos) { std::fprintf(stderr, "host_sim: %s needs Name=value, got \"%s\"\n", opt, kv.c_str()); return false; }
+        const std::string name = lower(trimmed(kv.substr(0, eq)));
+        std::string value = trimmed(kv.substr(eq + 1));
+        int idx = -1;
+        for (int i = 0; i < e->numParams && idx < 0; ++i) if (lower(trimmed(getStr(e, effGetParamName, i))) == name) idx = i;
+        if (idx < 0) { std::fprintf(stderr, "host_sim: %s: no parameter named \"%s\"\n", opt, kv.substr(0, eq).c_str()); return false; }
+        std::vector<char> buf(value.begin(), value.end());
+        buf.push_back('\0');
+        if (!disp(e, effString2Parameter, idx, 0, buf.data())) { std::fprintf(stderr, "host_sim: %s: \"%s\" rejected the value \"%s\"\n", opt, kv.substr(0, eq).c_str(), value.c_str()); return false; }
+        return true;
+    };
+    for (const std::string& kv : opt.sets)
+        if (!setByName(kv, "--set")) return 1;
+    std::sort(opt.at.begin(), opt.at.end(), [](const std::pair<double, std::string>& a, const std::pair<double, std::string>& b) { return a.first < b.first; });
+    size_t nextAt = 0;
+
+    // As after the MPC loads a project: suspend and resume, so the plugin starts from these settings.
+    disp(e, effMainsChanged, 0, 0);
+    disp(e, effMainsChanged, 0, 1);
+
+    // Default phrase for instruments: a short melody, a chord, and a held low note.
+    if (p.isSynth && !opt.midiGiven)
+    {
+        const char* phrase = "0:60:100:0.4,0.5:64:80:0.4,1.0:67:110:0.4,1.5:72:70:0.4,2.0:48:100:1.6,2.0:60:90:1.6,2.0:64:90:1.6,2.0:67:90:1.6,4.0:36:120:1.0";
+        parseEvents(phrase, "notes", opt.sr, opt.midi);
+    }
+    std::sort(opt.midi.begin(), opt.midi.end(), [](const MidiEv& a, const MidiEv& b) { return a.frame < b.frame; });
+
+    std::string err;
+    std::vector<float> input;
+    if (e->numInputs > 0) { input = makeInput(opt.input, opt.seconds, opt.sr, opt.bpm, err); if (!err.empty()) { std::fprintf(stderr, "host_sim: %s\n", err.c_str()); return 1; } }
+
+    const int numIn = e->numInputs, numOut = e->numOutputs, chans = std::max(numIn, numOut);
+    std::vector<std::vector<float>> bufs((size_t)chans, std::vector<float>((size_t)opt.block, 0.0f));
+    std::vector<float*> ptrs;
+    for (auto& b : bufs) ptrs.push_back(b.data());
+    std::vector<float> out;
+    const long total = (long)std::llround(opt.seconds * opt.sr);
+    out.reserve((size_t)total * 2);
+    AudioStats stats;
+    double cpuSum = 0; long cpuBlocks = 0;
+    std::vector<double> secPeak((size_t)std::ceil(opt.seconds), 0.0);
+    size_t next = 0;
+    for (long pos = 0; pos < total; pos += opt.block)
+    {
+        const int frames = (int)std::min<long>(opt.block, total - pos);
+        while (nextAt < opt.at.size() && (long)std::llround(opt.at[nextAt].first * opt.sr) < pos + frames)
+            if (!setByName(opt.at[nextAt++].second, "--at")) return 1;
+        for (int c = 0; c < chans; ++c)
+            for (int i = 0; i < frames; ++i)
+                bufs[(size_t)c][(size_t)i] = (c < numIn && !input.empty()) ? input[(size_t)(pos + i) * 2 + (size_t)std::min(c, 1)] : 0.0f;
+        std::vector<VstMidiEvent> midi;
+        while (next < opt.midi.size() && opt.midi[next].frame < pos + frames)
+        {
+            const MidiEv& ev = opt.midi[next++];
+            VstMidiEvent m; std::memset(&m, 0, sizeof(m));
+            m.type = kVstMidiType; m.byteSize = sizeof(VstMidiEvent);
+            m.deltaFrames = (VstInt32)std::max<long>(0, ev.frame - pos);
+            m.midiData[0] = (char)ev.b0; m.midiData[1] = (char)ev.b1; m.midiData[2] = (char)ev.b2;
+            midi.push_back(m);
+        }
+        if (!midi.empty())
+        {
+            std::vector<char> storage(sizeof(VstEvents) + sizeof(VstEvent*) * (midi.size() + 2), 0);
+            VstEvents* evs = reinterpret_cast<VstEvents*>(storage.data());
+            evs->numEvents = (VstInt32)midi.size();
+            for (size_t i = 0; i < midi.size(); ++i) evs->events[i] = reinterpret_cast<VstEvent*>(&midi[i]);
+            disp(e, effProcessEvents, 0, 0, evs);
+        }
+        fillTimeInfo();
+        const auto t0 = std::chrono::steady_clock::now();
+        e->processReplacing(e, ptrs.data(), ptrs.data(), frames);
+        const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (frames == opt.block) { cpuSum += el / ((double)frames / opt.sr) * 100.0; ++cpuBlocks; }
+        const float* l = ptrs[0];
+        const float* r = ptrs[(size_t)std::min(1, numOut - 1)];
+        stats.add(l, frames); stats.add(r, frames);
+        for (int i = 0; i < frames; ++i)
+        {
+            out.push_back(l[i]); out.push_back(r[i]);
+            const size_t sec = (size_t)((double)(pos + i) / opt.sr);
+            if (sec < secPeak.size()) secPeak[sec] = std::max(secPeak[sec], (double)std::max(std::fabs(l[i]), std::fabs(r[i])));
+        }
+        g.samplePos += frames;
+    }
+    mpcClose(p);
+    if (!writeWavFloat(opt.out, out, (int)opt.sr, opt.bits24)) { std::fprintf(stderr, "host_sim: cannot write %s\n", opt.out.c_str()); return 1; }
+    std::printf("wrote %s: %.2f s, peak %.1f dBFS, RMS %.1f dBFS%s, CPU %.2f%% of real time (this computer)\n",
+                opt.out.c_str(), opt.seconds, toDb(stats.peak), toDb(stats.rms()),
+                stats.clips ? " (CLIPPED)" : "", cpuBlocks ? cpuSum / (double)cpuBlocks : 0.0);
+    std::printf("peak per second (dBFS):");
+    for (double v : secPeak) std::printf(" %.0f", toDb(v));
+    std::printf("\n");
+    if (stats.nans || stats.infs) { std::printf("output contains NaN/Inf\n"); return 1; }
+    return 0;
+}
+
+// ===========================================================================
 // main
 // ===========================================================================
 
@@ -1387,6 +2056,12 @@ static void usage()
         "host_sim - a tiny host that behaves like the Akai MPC's VST2 host\n\n"
         "  host_sim <plugin.dylib|.so|.dll> dump\n"
         "      print params.json (name, vendor, uid, programs, parameters with inferred kinds)\n\n"
+        "  host_sim <plugin> describe\n"
+        "      print the SDK tools description of the plugin: every parameter's id, kind, range, default, and its\n"
+        "      built-in programs (SDK plugins only; used by tools/presets.py)\n\n"
+        "  host_sim <plugin> state\n"
+        "      read lines from stdin: 'BUILD v1 v2 ...' (plain values) prints 'CHUNK <base64>', 'READ <base64>' prints\n"
+        "      'VALUES v1 v2 ...' (what the plugin holds after loading that chunk). Used by tools/presets.py\n\n"
         "  host_sim <plugin> test [options]\n"
         "      --seconds N     length of the main render (default 2)\n"
         "      --sr N          sample rate (default 44100, the MPC's rate)\n"
@@ -1396,6 +2071,15 @@ static void usage()
         "      --playing       report the transport as playing\n"
         "      --seed N        seed for the random parameter tests (default 1234)\n"
         "      --verbose       log every opcode in both directions\n\n"
+        "  host_sim <plugin> render --out out.wav [options]\n"
+        "      play the plugin with chosen settings and write a WAV (for listening, levels and CPU; not a test)\n"
+        "      --program N     select built-in program N first\n"
+        "      --set Name=V    set a parameter by its screen name (plain value or choice label); repeatable\n"
+        "      --at t:Name=V   change a parameter t seconds in (e.g. --at 3:Freeze=On); repeatable\n"
+        "      --notes LIST    instruments: t:note:velocity:duration,... in seconds (default: a short phrase)\n"
+        "      --cc LIST       t:controller:value,...      --bend LIST   t:amount(-1..1),...\n"
+        "      --input WHAT    effects: drums (default), pluck, pad, tone, noise, silence, or a WAV file\n"
+        "      --seconds N (default 6)  --bpm N (default 120)  --stopped  --block N  --sr N  --24bit\n\n"
         "Exit code: 0 pass, 1 failures (or bad arguments), 2 the plugin crashed.\n");
 }
 
@@ -1410,6 +2094,47 @@ int main(int argc, char** argv)
     {
         for (int i = 3; i < argc; ++i) if (!std::strcmp(argv[i], "--verbose")) g.verbose = true;
         return runDump(path);
+    }
+    if (cmd == "describe") return runDescribe(path);
+    if (cmd == "state") return runState(path);
+    if (cmd == "render")
+    {
+        RenderOptions ro;
+        for (int i = 3; i < argc; ++i)
+        {
+            std::string a = argv[i];
+            auto next = [&](const char* name) -> const char* {
+                if (i + 1 >= argc) { std::fprintf(stderr, "host_sim: %s needs a value\n", name); std::exit(1); }
+                return argv[++i];
+            };
+            if (a == "--out" || a == "--wav") ro.out = next("--out");
+            else if (a == "--seconds") ro.seconds = std::atof(next("--seconds"));
+            else if (a == "--sr") ro.sr = std::atof(next("--sr"));
+            else if (a == "--bpm") ro.bpm = std::atof(next("--bpm"));
+            else if (a == "--block") ro.block = std::atoi(next("--block"));
+            else if (a == "--program") ro.program = std::atoi(next("--program"));
+            else if (a == "--set") ro.sets.push_back(next("--set"));
+            else if (a == "--at")
+            {
+                const std::string v = next("--at");
+                const size_t colon = v.find(':');
+                if (colon == std::string::npos) { std::fprintf(stderr, "host_sim: --at needs t:Name=value, got \"%s\"\n", v.c_str()); return 1; }
+                ro.at.push_back({std::atof(v.substr(0, colon).c_str()), v.substr(colon + 1)});
+            }
+            else if (a == "--input") ro.input = next("--input");
+            else if (a == "--stopped") ro.playing = false;
+            else if (a == "--24bit") ro.bits24 = true;
+            else if (a == "--notes" || a == "--cc" || a == "--bend")
+            {
+                const char* what = a == "--notes" ? "notes" : a == "--cc" ? "cc" : "bend";
+                if (!parseEvents(next(a.c_str()), what, ro.sr, ro.midi)) return 1;
+                if (a == "--notes") ro.midiGiven = true;
+            }
+            else { std::fprintf(stderr, "host_sim: unknown render option %s\n", a.c_str()); usage(); return 1; }
+        }
+        if (ro.out.empty()) { std::fprintf(stderr, "host_sim: render needs --out file.wav\n"); return 1; }
+        if (ro.seconds <= 0.05 || ro.sr < 8000 || ro.block < 1 || ro.block > 4096) { std::fprintf(stderr, "host_sim: bad --seconds/--sr/--block\n"); return 1; }
+        return runRender(path, ro);
     }
     if (cmd != "test") { usage(); return 1; }
 

@@ -49,6 +49,7 @@ What the host sends, in order, when the user adds the plugin to a track:
 - **Effects receive no MIDI at all.**
 - MIDI output from a plugin is accepted by the host but then discarded. Do not design a plugin around sending MIDI to the MPC's tracks; it will not arrive.
 - Program changes on the MIDI channel are delivered as MIDI; the host does not translate them into program selection.
+- **MPE**: when a track's MPE output is on, each note arrives on its own channel with per-note pitch bend, channel pressure and CC 74; zone-wide messages arrive on the master channel. No MPE Configuration Message or bend range RPN is sent. See `mpe.md`.
 
 ## Parameters
 
@@ -73,6 +74,8 @@ What the host sends, in order, when the user adds the plugin to a track:
 ## Capability questions the host asks
 
 The host asks the plugin whether it can `receiveVstMidiEvent` (instruments should say yes), `sendVstMidiEvent`, `bypass` (if yes the host sends bypass on/off to the plugin instead of bypassing it itself) and `MPE`. Everything else is left at "don't know".
+
+The MPE settings extension (MPC software with SDK MPE support): the host asks `effCanDo("mpcMPESettings")` and, for a plugin that says yes, reads and writes its MPE zone, channels and bend range with `effVendorSpecific` (index `'MPEs'`). The framework implements it for plugins that call `enableMpe()`; details in `mpe.md`. The host never calls the plugin's vendor-specific opcodes otherwise, and drops a plugin's own `audioMasterVendorSpecific` calls.
 
 ## What the host tells the plugin about itself
 

@@ -8,7 +8,7 @@ If you already have DSP code written for JUCE, iPlug2 or DPF, keep the DSP class
 
 ## Which MPCs are supported?
 
-Any standalone MPC running **MPC OS 3.10.1 or later**, with External Plugin Support enabled on the device (Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support). Older firmware cannot load third-party plugins at all. 32-bit products (MPC X, X SE, Live, Live II, One, One+, Key 61, Key 37, Force) load the `file32` build; 64-bit products (MPC Live III, MPC XL and later) load the `file64` build. The **MPC Sample** (firmware v1.4.0 or later, 64-bit, Custom Plug-In Support turned on in MIDI Config, plugins copied to its microSD card in SD Card Access mode) loads **effects only**, as Knob FX with 6 knob parameters and no other UI; see `knob-fx.md`. The MPC Studio, Studio Mk II and other controllers run on a computer and are not targets. The desktop MPC software is not a target either, though SDK plugins may well load there.
+Any standalone MPC running **MPC OS 3.10.1 or later**, with External Plugin Support enabled on the device (Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support). Older firmware cannot load third-party plugins at all. 32-bit products (MPC X, X SE, Live, Live II, One, One+, Key 61, Key 37, Force) load the `file32` build; 64-bit products (MPC Live III, MPC XL and later) load the `file64` build. The **MPC Sample** (firmware v1.4.0 or later, 64-bit, Custom Plug-In Support turned on in MIDI Config, plugins copied to its microSD card in SD Card Access mode) loads **effects only**, as Knob FX with 6 knob parameters and no other UI; see `knob-fx.md`. The MPC Studio, Studio Mk II and other controllers run on a computer and are not targets. The desktop MPC software (macOS and Windows) can also load SDK plugins: build with `--desktop` and install with `tools/mpc_local.py` (see `docs/install-and-test.md`).
 
 ## Can my plugin have a custom graphical interface?
 
@@ -40,4 +40,4 @@ Hobbyists worked out how to run plugins on the MPC before this SDK existed, and 
 
 ## Licence
 
-The SDK (framework, tools, docs, examples) is MIT licensed; see `LICENSE`. Plugins you build with it are yours. The MPC firmware, its skins and content are not part of this SDK.
+The SDK (framework, tools, docs, examples) is MIT licensed; see `LICENSE`. Plugins you build with it are yours. The MPC firmware, its skins and content are not part of this SDK. The fonts in `tools/fonts/` (Titillium Web and Roboto, used only by `tools/preview_ui.py`) are under the SIL Open Font License 1.1; see `tools/fonts/README.md`.

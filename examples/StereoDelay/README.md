@@ -17,6 +17,7 @@ A stereo delay effect for the Akai MPC. Effect, 2 in / 2 out.
 - `plugin.json` - manifest, `uid` "MxSd" equals `MPC_FOURCC('M','x','S','d')`.
 - `src/StereoDelay.cpp` - the plugin, ~130 lines.
 - `ui.json` - one page; Division and Time share the "Sync" condition via `visibleWhen`.
+- `gui_layout.py` - writes `assets/GUI-Popout.json`, the plugin window in the MPC desktop software: one 920 × 236 canvas drawn at 2× (`scale` 0.5) with mouse widgets (`GuiKnob`, `GuiButton`, `GuiComboBox`) and 12 pt text, in three sections (TIME, TONE, OUTPUT), made with `tools/gui_builder.py`; the kit pictures it needs are drawn next to it at the size they are shown. Run it after a build: `python examples/StereoDelay/gui_layout.py`. The build copies the layout into `Plugin Skins/`; standalone MPCs ignore it. See `docs/desktop-gui.md`.
 
 ## How the source is structured
 

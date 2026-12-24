@@ -1,6 +1,6 @@
 ---
 name: mpc-plugin-deploy
-description: Install, list, update, remove or export VST2 plugins on a real Akai MPC over the network (SSH, developer mode) with tools/mpc_remote.py, and walk the user through setting the MPC up (Enhancements, External Plugin Support, developer mode). Also installs effects on an MPC Sample through its microSD card in SD Card Access mode. Use when the user wants a plugin put on their MPC or MPC Sample, gives an MPC IP address, or asks to back up or manage plugins on the device.
+description: Install, list, update, remove or export VST2 plugins on a real Akai MPC over the network (SSH, developer mode) with tools/mpc_remote.py, which finds the MPC on the network by itself (no IP address needed), and walk the user through setting the MPC up (Enhancements, External Plugin Support, developer mode). Also installs effects on an MPC Sample through its microSD card in SD Card Access mode. Use when the user wants a plugin put on their MPC or MPC Sample ("install it on my MPC"), names an MPC or gives its address, or asks to back up or manage plugins on the device.
 ---
 
 # Deploy to an MPC
@@ -45,9 +45,11 @@ An MPC Sample is not installed over the network: do not use `mpc_remote.py` for 
 
 ## Other MPCs: over the network
 
+(For the MPC desktop software on *this* computer use the `mpc-plugin-local` skill and `tools/mpc_local.py` instead; this skill is for a standalone MPC on the network.)
+
 `tools/mpc_remote.py` talks to an MPC on the local network over SSH and manages the `VST2 Plugins` folder of one of its drives. It needs only Python 3.9+ and the computer's `ssh` command (use `python3` if `python` is not found).
 
-Offer this after every clean build: "Do you want it on your MPC for a test? What is its IP address?" Use `update` for later builds. Do not connect, `add`, `update`, `import`, `remove` or `restart` without their explicit yes and an address: **The user decides what is installed, updated or removed, and where.** Never run `mpc_remote.py add`/`update`/`import`/`remove`/`restart` unless the user has explicitly asked for that action on that MPC, in this conversation. A request such as "install it on my MPC" or "update it when you're done" covers exactly what it names; a yes to one install does not cover the next build or another MPC, unless they said so ("update it every time you rebuild"). Otherwise finish the build, then ASK whether they want it installed on an MPC and wait for the answer. Silence, a clean build or a passing test is not permission.
+Do not ask the user for an IP address: find their MPC on the network (`mpc-plugin-find` skill, `python3 tools/mpc_discover.py --json`; looking is read-only, so do it without asking). Offer this after every clean build, even when the user also installs on their computer, naming the MPC you found: "Do you also want it on your MPC XL (mpc-xl.local) for a test?" Use `update` for later builds. Do not `add`, `update`, `import`, `remove` or `restart` without their explicit yes for that MPC: **The user decides what is installed, updated or removed, and where.** Never run `mpc_local.py install`/`remove` or `mpc_remote.py add`/`update`/`import`/`remove`/`restart` unless the user has explicitly asked for that action on that target (this computer, or a named MPC), in this conversation. A request such as "install it on my MPC" or "update it when you're done" covers exactly what it names; a yes to one install does not cover the next build, another computer or another MPC, unless they said so ("update it every time you rebuild"). Otherwise finish the build, then ASK what they want (install here? install on an MPC? neither?) and wait for the answer. Silence, a clean build or a passing test is not permission.
 
 ## What the user must have done on the MPC
 
@@ -56,43 +58,68 @@ Check these with the user before connecting (the script also diagnoses them, but
 1. MPC OS **3.10.1 or later** (Preferences → Info).
 2. **Preferences → Enhancements (Beta)**: turn on **Enable Enhancements**, then **External Plugin Support**. Read the warning with them.
 3. **Developer mode** on: Preferences → Info; tap the version value 3 times, the serial number value 2 times, then the firmware version once. This starts the MPC's SSH server. (If it does not seem to work, ask the user to describe what the Info page shows.)
-4. The MPC and the computer on the same network. The MPC's IP address is in Preferences, on the Wi-Fi tab (hold Shift to access it) or on the Ethernet tab, depending on how it is connected.
+4. The MPC and the computer on the same network. The tools find it there by themselves; if they cannot, its IP address is in Preferences, on the Wi-Fi tab (hold Shift to access it) or on the Ethernet tab, depending on how it is connected.
+
+You only need to walk the user through these when something is missing: `mpc_discover.py` shows "developer mode off" when step 3 is not done, and nothing at all when step 4 is not (see `mpc-plugin-find`). Steps 1 and 2 cannot be checked remotely; mention them when you hand over (the plugin stays hidden until both switches are on).
 
 Developer mode is an official, supported switch, but it opens a login on the device: tell the user to switch it off again when finished on a network they do not control. This skill only ever writes inside the `VST2 Plugins` folder of the chosen drive. Never use it, or any SSH access, to change system files, firmware or settings.
 
 ## Ask for what you need
 
-- The MPC's **IP address** (ask if not given). A password is only needed if the user has set one; do not guess passwords and do not put one in files. If one is needed pass it with the `MPC_SSH_PASSWORD` environment variable (preferred) or `--password`.
-- Which drive, if several are mounted (the script lists them; `--drive` takes the number, name or mount point). Units with an internal NVMe drive list it too (plugins go in `/nvme/VST2 Plugins`). Removable drives may be mounted `noexec`; the script warns, and the internal drive is the fallback.
+- **Which MPC**: found on the network, not asked for. With no address `mpc_remote.py` uses the only MPC on the network; with several, pass the one the user means by model ("MPC XL", "live iii"), host name ("mpc-xl.local"), serial number or IP address as the first argument, and ask the user which only if you cannot tell (`mpc-plugin-find`). Ask for an IP address only when discovery finds nothing. A password is only needed if the user has set one; do not guess passwords and do not put one in files. If one is needed pass it with the `MPC_SSH_PASSWORD` environment variable (preferred) or `--password`.
+- Which drive: normally none of your business. Without `--drive` and without a terminal the script uses the only drive, or, if there are several, the MPC's internal storage (the recommended place: it survives removing cards); `--drive auto` asks for that explicitly. Ask the user only if they want the plugin on a particular card or USB drive, or the MPC has no internal drive (`--drive` takes the number, name or mount point). Units with an internal NVMe drive list it too (plugins go in `/nvme/VST2 Plugins`). Removable drives may be mounted `noexec`; the script warns, and the internal drive is the fallback.
 
 ## Commands
 
+`<mpc>` is optional: leave it out to use the only MPC on the network, or give its model, host name, serial number or IP address.
+
 ```
-python3 tools/mpc_remote.py <ip>                         # interactive menu (needs a real terminal)
-python3 tools/mpc_remote.py <ip> info                    # model, serial number, firmware version, CPU, drives
-python3 tools/mpc_remote.py <ip> doctor                  # setup diagnostics
-python3 tools/mpc_remote.py <ip> restart --yes           # restart the MPC app so it rescans VSTs
-python3 tools/mpc_remote.py <ip> list                    [--drive N]
-python3 tools/mpc_remote.py <ip> add plugins/<Name>      # an SDK project (its build/ output) ...
-python3 tools/mpc_remote.py <ip> add some-plugin.zip     # ... or a zip from the package tool / a download
-python3 tools/mpc_remote.py <ip> update plugins/<Name>   # replace an installed copy, no question asked
-python3 tools/mpc_remote.py <ip> import <release>.zip [<aarch64>.zip] --out converted --zip   # convert a community mpc-vst-plugins package (needs no hacked MPC OS), save it, then add it
-python3 tools/mpc_remote.py <ip> remove "<folder or name>" --yes
-python3 tools/mpc_remote.py <ip> export <name> | --all --out <dir>    # always written as zip files
+python3 tools/mpc_remote.py find                         # the MPCs on the network, and which are ready (no address)
+python3 tools/mpc_remote.py <mpc>                        # interactive menu (needs a real terminal)
+python3 tools/mpc_remote.py <mpc> info                   # model, serial number, firmware version, CPU, drives
+python3 tools/mpc_remote.py <mpc> doctor                  # setup diagnostics
+python3 tools/mpc_remote.py <mpc> restart --yes           # restart the MPC app so it rescans VSTs
+python3 tools/mpc_remote.py <mpc> list                    [--drive N]
+python3 tools/mpc_remote.py <mpc> add plugins/<Name>      # an SDK project (its build/ output) ...
+python3 tools/mpc_remote.py <mpc> add some-plugin.zip     # ... or a zip from the package tool / a download
+python3 tools/mpc_remote.py <mpc> update plugins/<Name>   # replace an installed copy, no question asked
+python3 tools/mpc_remote.py <mpc> import <release>.zip [<aarch64>.zip] --out converted --zip   # convert a community mpc-vst-plugins package (needs no hacked MPC OS), save it, then add it
+python3 tools/mpc_remote.py <mpc> remove "<folder or name>" --yes
+python3 tools/mpc_remote.py <mpc> export <name> | --all --out <dir>    # always written as zip files
 ```
 
-Always pass `--drive` and `--yes` when you drive it from an agent shell: there is no terminal to answer prompts, and `--drive` is required when more than one drive is mounted. If the user has several drives and has not said which, run `info` first, show them the list and ask.
+Always pass `--yes` and `--no-color` when you drive it from an agent shell: there is no terminal to answer prompts. Pass `--drive` only when the user chose a drive; otherwise the internal storage is used.
 
 Add `--no-color` when output is captured. Exit codes: 0 ok, 1 an operation failed, 2 the MPC is not reachable or not set up (read the diagnostic panel).
 
 ## Workflow for "put my plugin on my MPC"
 
-For an MPC Sample, use the MPC Sample section above instead.
+For an MPC Sample, use the MPC Sample section above instead. The aim is that "install it on my MPC" needs nothing
+more from the user, unless they have several MPCs or something on the MPC is not set up.
 
-1. Make sure the plugin is built and tested (`mpc-plugin-build`, `mpc-plugin-test`): `plugins/<Name>/build/` must hold the `"<Manufacturer> - VST - <Name>"` folder. Never deploy something that has not passed the build and `host_sim` checks.
-2. Run `info` (or `doctor`) to confirm the connection and pick the drive.
-3. `add plugins/<Name> --drive <d>` (first time) or `update plugins/<Name> --drive <d>` (new build). The tool checks that the ARM build matching the MPC's processor is present, copies via a hidden staging folder, verifies every file size, and keeps the previous version until the new one has arrived intact.
-4. After every successful `add`, `update` or `import`, tell the user the MPC only scans for VST2 plugins when its app starts, so the plugin will not appear until it is restarted. **Suggest the restart** and offer to do it with `restart` (see below); remind them to save their project first and only run it once they agree. They can also restart by powering the MPC off and on. Then tell them the plugin is under **External Plugins** in the plugin browser; for a track that already uses an updated plugin, remove and re-add it (a restart also picks up changed skins). If it still does not show after the restart, run `doctor` and check the Enhancements switches.
+1. **Built and tested?** The plugin must have passed the build and `host_sim` checks (`mpc-plugin-build`,
+   `mpc-plugin-test`): `plugins/<Name>/build/` holds the `"<Manufacturer> - VST - <Name>"` folder. If the request
+   came right after a change, build and test first. Never deploy something that has not passed.
+2. **Find the MPC:** `python3 tools/mpc_discover.py --json` (`mpc-plugin-find`).
+   - one MPC, ready: that is the target; name it in your reply;
+   - several: use the one the user named; if they did not, list them and ask which (one question), then go on;
+   - "developer mode off": tell the user how to turn it on, wait, and look again;
+   - none: follow `mpc-plugin-find` (look again, check the network, then ask for the address).
+3. **Install:** `python3 tools/mpc_remote.py "<model, host or address>" update plugins/<Name> --yes --no-color`
+   (`update` installs or replaces; with only one MPC on the network the name can be left out). It checks that the ARM
+   build matching the MPC's processor is present, copies via a hidden staging folder to the internal storage
+   (unless `--drive` says otherwise), verifies every file size, and keeps the previous version until the new one
+   has arrived intact. Several plugins: one command each, or several sources after `update`.
+4. **Report and suggest the restart.** Tell the user it is installed, on which MPC and drive. The MPC only scans
+   for VST2 plugins when its app starts, so the plugin will not appear until it is restarted: **suggest the
+   restart** and offer to do it with `restart` (see below); remind them to save their project first and only run it
+   once they agree. They can also restart by powering the MPC off and on. Then tell them the plugin is under
+   **External Plugins** in the plugin browser; for a track that already uses an updated plugin, remove and re-add it
+   (a restart also picks up changed skins). Remind them that it needs MPC OS 3.10.1 or later and External Plugin
+   Support on (Preferences → Enhancements (Beta)). If it still does not show after the restart, run `doctor` and
+   check the Enhancements switches.
+
+Exit code 2 from `mpc_remote.py` means it could not reach or use the MPC: read the panel it printed (table below).
 
 ## Restarting the MPC app
 
@@ -106,7 +133,9 @@ Read the panel the script prints; it names the cause:
 
 | Panel | Meaning | What to do |
 |---|---|---|
-| "can't reach" | Timeout: wrong address, different network, client isolation | Check the IP in Preferences (Wi-Fi tab, hold Shift; or Ethernet tab), same Wi-Fi, try Ethernet |
+| "No MPC found on the network" | Discovery heard nothing | Is it on, same network, no client isolation or VPN? Look again (`mpc-plugin-find`), or use its IP address |
+| "More than one MPC" / "matches more than one MPC" | No name given, or the name fits several | Pass the model, host name, serial or address of the one the user means; ask them if unsure |
+| "can't reach" | Timeout: wrong address, different network, client isolation | Run `find`; check the IP in Preferences (Wi-Fi tab, hold Shift; or Ethernet tab), same Wi-Fi, try Ethernet |
 | "SSH server is off" | Connection refused: developer mode is not on | Do steps 1-3 above, then run again |
 | "Login refused" | SSH is up but wants a password or another user | Ask the user for it; `--password`/`MPC_SSH_PASSWORD`, `--user` |
 | "No drives found" | Nothing mounted under /media | Insert a USB drive / SD card, check the internal storage |

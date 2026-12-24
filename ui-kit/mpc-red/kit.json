@@ -1,5 +1,5 @@
 {
-  "kitVersion": 1,
+  "kitVersion": 8,
   "theme": "mpc-red",
   "colours": {
     "bg": "ff1e1d1e",
@@ -46,24 +46,24 @@
     "fader_h_uni": {
       "file": "fader_h_uni.png",
       "width": 248,
-      "height": 36,
+      "height": 48,
       "frames": 127
     },
     "fader_h_bi": {
       "file": "fader_h_bi.png",
       "width": 248,
-      "height": 36,
+      "height": 48,
       "frames": 127
     },
     "fader_v_uni": {
       "file": "fader_v_uni.png",
-      "width": 36,
+      "width": 48,
       "height": 160,
       "frames": 127
     },
     "fader_v_bi": {
       "file": "fader_v_bi.png",
-      "width": 36,
+      "width": 48,
       "height": 160,
       "frames": 127
     },
@@ -93,38 +93,68 @@
     },
     "seg2_on": {
       "file": "seg2_on.png",
-      "width": 122,
-      "height": 40,
+      "width": 120,
+      "height": 56,
       "frames": 1
     },
     "seg2_off": {
       "file": "seg2_off.png",
-      "width": 122,
-      "height": 40,
+      "width": 120,
+      "height": 56,
       "frames": 1
     },
     "seg3_on": {
       "file": "seg3_on.png",
-      "width": 80,
-      "height": 40,
+      "width": 77,
+      "height": 56,
       "frames": 1
     },
     "seg3_off": {
       "file": "seg3_off.png",
-      "width": 80,
-      "height": 40,
+      "width": 77,
+      "height": 56,
       "frames": 1
     },
     "seg4_on": {
       "file": "seg4_on.png",
-      "width": 58,
-      "height": 40,
+      "width": 56,
+      "height": 56,
       "frames": 1
     },
     "seg4_off": {
       "file": "seg4_off.png",
-      "width": 58,
-      "height": 40,
+      "width": 56,
+      "height": 56,
+      "frames": 1
+    },
+    "tab_on": {
+      "file": "tab_on.png",
+      "width": 160,
+      "height": 56,
+      "frames": 1
+    },
+    "tab_off": {
+      "file": "tab_off.png",
+      "width": 160,
+      "height": 56,
+      "frames": 1
+    },
+    "more_on": {
+      "file": "more_on.png",
+      "width": 48,
+      "height": 32,
+      "frames": 1
+    },
+    "more_off": {
+      "file": "more_off.png",
+      "width": 48,
+      "height": 32,
+      "frames": 1
+    },
+    "hit_area": {
+      "file": "hit_area.png",
+      "width": 8,
+      "height": 8,
       "frames": 1
     }
   },

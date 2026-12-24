@@ -54,6 +54,8 @@ the UI description:
         TUI.json          touch-screen UI (tabs, components, data binding)
         Q-Links.json      which parameter each hardware Q-Link knob controls, per tab
         <images>.png      any images the skin references
+        browser_images/   soundsmode.png and trackedit.png: an instrument's Sounds mode
+                          tile and Track Edit icon, not part of the skin (plugin-images.md)
 ```
 
 | File | Purpose |
@@ -61,9 +63,12 @@ the UI description:
 | `TUI.json` | The touch UI: the list of tabs shown as function-key buttons along the bottom of the screen, and for each tab a tree of components (knobs, sliders, labels, images, overlays) bound to plugin parameters. Always loaded, because it also supplies the tab names. |
 | `Q-Links.json` | For every tab (and sub-tab), which 0-based parameter index each of the 16 Q-Link knobs controls, plus the default "Program Mode" knob assignment. |
 
-Other skin files (`GUI.json`, `GUI-ProgramEdit.json`, `GUI-Popout.json`) exist
-for the desktop MPC application and are ignored by the hardware; they are not
-covered here.
+Other skin files (`GUI.json`, `GUI-ProgramEdit.json`, `GUI-Popout.json`) are
+the MPC desktop software's layouts for its plugin window and Program Edit
+panel. The hardware ignores them. They use the format described here, with the
+differences (sizes, scale, mouse widgets, no pages) covered in
+`desktop-gui.md`. Without them the desktop shows `TUI.json` at 0.57 of its
+size.
 
 ### 1.2 How the skin is matched to the plugin
 
@@ -130,18 +135,23 @@ Q-Link columns are.
 
 ### 1.5 Fonts
 
-Three font families are available. There is no way to ship a custom font.
+Two font families are available. There is no way to ship a custom font. For the sizes to use (22 px at least on
+the touch screen, 12 pt on the desktop) see `ui-design.md`.
 
 | Font `name` | Notes |
 | --- | --- |
 | `Titillium Web` | The MPC's own UI font. Unknown font names render as this. |
 | `Roboto` | |
-| `Nexa` | |
 
 Font `style` values: `Black`, `Bold`, `BoldItalic`, `Italic`, `Light`,
 `LightItalic`, `Regular`, `Medium` (treated as `Regular`), `SemiBold`,
 `SemiBoldItalic`, `Thin`, `ThinItalic`, `Book`, `BookItalic`. Not every family
 has every style; an unavailable style falls back to something close.
+
+A `font` needs all four keys, `version`, `name`, `style` and `height`, in that order. If one is missing the MPC
+rejects the **whole** file and every page is blank (on the desktop, an empty window), with no error anywhere. When
+a script changes a font, replace the value by its key, not by its position in the object. `validate.py` checks
+every `textStyle` and its `font`.
 
 ### 1.6 Value formats
 
@@ -884,7 +894,7 @@ Text: the parameter's name, its current value string, or fixed text.
 | `version` | int | exactly `1` | |
 | `textStyle` | TextStyleData | | Font, colour, justification, case. |
 | `type` | enum | `"Name"`, `"Value"`, `"Text"` | `Name` shows the bound parameter's name; `Value` its display string (or the `replacementStrings` label); `Text` shows the `text` key. |
-| `handleName` | handle | `"Data"` | Ignored for `Text`, but must still be present (use `"Invalid"` or `"Data"`). |
+| `handleName` | handle | `"Data"` | The bound parameter. **Must be valid even for `Text`**: a Label draws nothing at all while its handle is invalid. For fixed text use `"Data"` and remap it to a parameter that always exists (`"Parameter 0"`), as in the example below. |
 | `text` | string | only when `type` is `"Text"` | The fixed text. |
 
 Key order: `version, textStyle, type, handleName, [text]`.
@@ -903,7 +913,7 @@ TextStyleData:
 
 | TextStyleData key | Values |
 | --- | --- |
-| `font.name` | `"Titillium Web"`, `"Roboto"`, `"Nexa"` (1.5). |
+| `font.name` | `"Titillium Web"`, `"Roboto"` (1.5). |
 | `font.style` | One of the styles in 1.5, e.g. `"Regular"`, `"Bold"`, `"Light"`. |
 | `font.height` | Float, in pixels. |
 | `colour` | `AARRGGBB`. |
@@ -928,10 +938,15 @@ Fixed text:
   "version": 1,
   "textStyle": {"version": 1, "font": {"version": 1, "name": "Roboto", "style": "Light", "height": 22.0}, "colour": "ff6a6a6c", "justification": "horizontallyCentred verticallyCentred", "case": "Original"},
   "type": "Text",
-  "handleName": "Invalid",
+  "handleName": "Data",
   "text": "FILTER"
 }
 ```
+
+with the entry's `"handle remapping"` mapping `Data` to `Parameter 0`. Inside a
+reusable component whose `Data` is already remapped to a parameter, `"Data"`
+alone is enough. Bound to `"Invalid"`, or to `"Data"` at the root of a tab
+(where it is not a parameter), the label is blank.
 
 Binds to: a parameter handle for `Name` and `Value`. Labels do not edit the
 value and do not take focus; set `acceptsHWFocus: "No"` on their entry.
@@ -977,7 +992,31 @@ Third of a four-way radio group (waveform `Square`):
 
 Binds to: one parameter handle (shared by all buttons of a group). Images are
 centred in the entry's bounds at their native size (the firmware does not scale
-them), so size the entry to the image.
+them), so size the entry to the image. A button needs both images: without one
+(`""`) it is drawn as a default outlined box with its entry name in it. For an
+invisible button use a fully transparent picture, the kit's `hit_area.png`: it
+draws nothing and the button takes every tap in its bounds.
+
+#### Buttons with captions
+
+Every entry takes the taps inside its rectangle, a `Label` and an `Image` too,
+even where they draw nothing, and an entry later in `componentsData` is on top
+of an earlier one. So a caption (or a lamp) placed after a button, over it,
+makes that part of the button dead: a caption across the middle of a button
+leaves only its edges to tap. Either:
+
+- place the caption **before** the button, with button images that are
+  transparent where the caption shows; or
+- draw the button (its images show the state), then the caption, then an
+  **invisible button over both**: bound and numbered like the first, with
+  `"onImage": "hit_area.png"` and `"offImage": "hit_area.png"` (the kit's
+  transparent picture; never `""`, which draws a box with the button's name).
+  It may be a little larger than the
+  picture, for an easier target, as long as it stays clear of other controls.
+
+The generated pages do the second (the MPE button, Param Lock, the zone and
+octave buttons, and the captions of 2-, 3- and 4-way switches).
+`tools/validate.py` reports captions and pictures placed over buttons.
 
 ### 6.5 Focus (well-trodden)
 
@@ -1039,9 +1078,13 @@ parameter):
 {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": "led_ladder.png", "numFrames": 8, "handleName": "Data"}
 ```
 
-Images are scaled to the entry bounds. Place a full-tab background image as
-the first `componentsData` entry with bounds `"0 0 1280 628"` and
-`acceptsHWFocus: "No"`.
+A `Regular` image is drawn at its own size from the entry's top-left corner,
+clipped to the bounds, not scaled: make it exactly the entry's size (a 64 px
+wide rule in a 1200 px entry draws 64 px). A `FilmStrip` frame is stretched to
+the entry's bounds. A `colour` is filled over the whole bounds (with rounded
+corners), so an `Image` with a colour and no image is a rectangle of any size.
+Place a full-tab background image as the first `componentsData` entry with
+bounds `"0 0 1280 628"` and `acceptsHWFocus: "No"`.
 
 ### 6.7 Separator (less tested)
 
@@ -1446,9 +1489,9 @@ Draws a vector path, optionally scaled by a value.
 ### 6.20 Desktop-oriented widgets (not recommended on hardware)
 
 `GuiButton`, `GuiComboBox`, `GuiKnob`, `EditNumberSlider` and `Decorator`
-exist for the desktop application's mouse-driven skins. They load on
-hardware but are not designed for touch and are not documented here. Use the
-touch widgets above.
+exist for the desktop software's mouse-driven layouts (`GUI*.json`) and are
+documented in `desktop-gui.md` section 4. They load on hardware but are not
+designed for touch; in `TUI.json` use the touch widgets above.
 
 ---
 
@@ -2187,8 +2230,10 @@ check on hardware.
 
 **Assets and text**
 
-- Only `Titillium Web`, `Roboto` and `Nexa`; a wrong font name silently
+- Only `Titillium Web` and `Roboto`; a wrong font name silently
   becomes Titillium Web.
+- Every `font` has `name`, `style` and `height`. A **missing** `name` (unlike a
+  wrong one) fails the whole file: every page blank.
 - Image paths are relative to the JSON file that defines the component
   (`TUI.json` for inline definitions, the imported file for imported
   definitions). A missing image draws nothing with no error.

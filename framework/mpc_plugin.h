@@ -23,6 +23,7 @@
 
 #include "mpc_vst2_abi.h"
 #include "mpc_resources.h"
+#include "mpc_mpe.h"
 
 #include <atomic>
 #include <cstdarg>
@@ -333,6 +334,53 @@ struct Program
 };
 
 // ---------------------------------------------------------------------------
+// MPE (optional; instruments only). See docs/mpe.md.
+// ---------------------------------------------------------------------------
+
+// What enableMpe() adds. The MIDI Settings (MpeSettings) and the Press / Slide switches are always added. Dest and
+// Depth controls are added only when the plugin lets the user choose where Press and Slide go (destinations not
+// empty); without them Press and Slide go wherever the plugin's code sends them. The Arp rows are for plugins with
+// an arpeggiator.
+struct MpeOptions
+{
+    MpeSettings defaults;                       // MPE off, Lower Zone, 15 channels, +/-48 semitones
+    bool  pressOn = true;                       // "MPE Press On" default
+    bool  slideOn = true;                       // "MPE Slide On" default
+    std::vector<std::string> destinations;      // e.g. {"Pitch", "Cutoff", "Reso", "Amp", "Pan", "Vibrato"}; empty = fixed
+    int   pressDest = 0, slideDest = 0;         // default destination indices
+    float pressDepth = 100.0f, slideDepth = 100.0f;   // default depths, -100..100 %
+
+    bool  arp = false;                          // add the Arp Press / Arp Slide rows and Arp Bend to Octave
+    std::vector<std::string> arpDestinations = {"Velocity", "Gate"};
+    int   arpBendToOctave = 0;                  // 0 Off, 1 "1 Oct Max", 2 "2 Oct Max"
+    bool  arpPressOn = true, arpSlideOn = false;
+    int   arpPressDest = 0, arpSlideDest = 1;
+    float arpPressDepth = 75.0f, arpSlideDepth = 50.0f;   // 0..100 %
+};
+
+// Indices of the MPE parameters enableMpe() added; -1 for those it did not add.
+struct MpeParams
+{
+    int lock = -1, on = -1, zone = -1, channels = -1, bendRange = -1;                  // MIDI Settings
+    int perfLock = -1, pressOn = -1, pressDest = -1, pressDepth = -1,                  // MPE Performance
+        slideOn = -1, slideDest = -1, slideDepth = -1;
+    int arpBend = -1, arpPressOn = -1, arpPressDest = -1, arpPressDepth = -1,          // MPE Performance, arp
+        arpSlideOn = -1, arpSlideDest = -1, arpSlideDepth = -1;
+};
+
+// The MPE Performance settings as plain values (read them once per block with Plugin::mpePerformance()).
+struct MpePerformance
+{
+    bool  pressOn = false, slideOn = false;
+    int   pressDest = -1, slideDest = -1;       // -1 when the plugin has fixed destinations
+    float pressDepth = 1.0f, slideDepth = 1.0f; // -1..1 (1 when the plugin has fixed destinations)
+    int   arpBendToOctave = 0;
+    bool  arpPressOn = false, arpSlideOn = false;
+    int   arpPressDest = -1, arpSlideDest = -1;
+    float arpPressDepth = 0.0f, arpSlideDepth = 0.0f;   // 0..1
+};
+
+// ---------------------------------------------------------------------------
 // The base class
 // ---------------------------------------------------------------------------
 
@@ -368,6 +416,94 @@ public:
     void addProgram(const char* name, std::vector<float> plainValues)
     {
         Program pr; pr.name = name; pr.plainValues = std::move(plainValues); programs_.push_back(std::move(pr));
+    }
+
+    // ----- MPE (optional, instruments; see docs/mpe.md) --------------------
+    // Call once, at the END of your constructor's parameter list: it appends the standard MPE parameters (MIDI
+    // Settings, MPE Performance) with fixed ids and names, and lets the MPC read and set the MIDI Settings through the
+    // SDK's private VST2 extension (mpc_mpe.h). Built-in programs that stop before these parameters leave them alone.
+    void enableMpe(const MpeOptions& o = MpeOptions())
+    {
+        if (mpe_.on >= 0) return;   // already enabled
+        if (numParams() == 0)
+            log("mpc: enableMpe() called before any other parameter: parameter 0 is nudged by the MPC on every load, "
+                "so declare a master volume first.\n");
+        const MpeSettings& d = o.defaults;
+        auto add = [this](const Param& p, uint8_t group) { int i = addParam(p); mpeGroup_.resize((size_t)numParams(), 0); mpeGroup_[(size_t)i] = group; return i; };
+        mpe_.lock      = add(boolParam(MPC_MPE_LOCK_ID, "MPE Parameter Lock", false), kMpeGroupMidi);
+        mpe_.on        = add(boolParam(MPC_MPE_ON_ID, "MPE On", d.enabled), kMpeGroupMidi);
+        mpe_.zone      = add(choiceParam(MPC_MPE_ZONE_ID, "MPE Zone", {"Lower Zone", "Upper Zone"}, d.zone == MpeZone::Upper ? 1 : 0), kMpeGroupMidi);
+        mpe_.channels  = add(intParam(MPC_MPE_CHANNELS_ID, "MPE Channels", 1, MpeSettings::kMaxChannels, d.clampedChannels()), kMpeGroupMidi);
+        mpe_.bendRange = add(intParam(MPC_MPE_BEND_RANGE_ID, "MPE Bend Range", 0, MpeSettings::kMaxBendRange,
+                                      clamp(d.bendRange, 0, MpeSettings::kMaxBendRange), "st"), kMpeGroupMidi);
+        mpe_.perfLock  = add(boolParam(MPC_MPE_PERF_LOCK_ID, "MPE Perf Param Lock", false), kMpeGroupPerf);
+        const bool dests = !o.destinations.empty();
+        const int lastDest = dests ? (int)o.destinations.size() - 1 : 0;
+        mpe_.pressOn   = add(boolParam(MPC_MPE_PRESS_ON_ID, "MPE Press On", o.pressOn), kMpeGroupPerf);
+        if (dests)
+        {
+            mpe_.pressDest  = add(choiceParam(MPC_MPE_PRESS_DEST_ID, "MPE Press Dest", o.destinations, clamp(o.pressDest, 0, lastDest)), kMpeGroupPerf);
+            mpe_.pressDepth = add(floatParam(MPC_MPE_PRESS_DEPTH_ID, "MPE Press Depth", -100.0f, 100.0f, clamp(o.pressDepth, -100.0f, 100.0f), "%", 0), kMpeGroupPerf);
+        }
+        mpe_.slideOn   = add(boolParam(MPC_MPE_SLIDE_ON_ID, "MPE Slide On", o.slideOn), kMpeGroupPerf);
+        if (dests)
+        {
+            mpe_.slideDest  = add(choiceParam(MPC_MPE_SLIDE_DEST_ID, "MPE Slide Dest", o.destinations, clamp(o.slideDest, 0, lastDest)), kMpeGroupPerf);
+            mpe_.slideDepth = add(floatParam(MPC_MPE_SLIDE_DEPTH_ID, "MPE Slide Depth", -100.0f, 100.0f, clamp(o.slideDepth, -100.0f, 100.0f), "%", 0), kMpeGroupPerf);
+        }
+        if (o.arp)
+        {
+            const std::vector<std::string>& ad = o.arpDestinations.empty() ? std::vector<std::string>{"Velocity", "Gate"} : o.arpDestinations;
+            const int lastArp = (int)ad.size() - 1;
+            mpe_.arpBend       = add(choiceParam(MPC_MPE_ARP_BEND_ID, "MPE Arp Bend to Oct", {"Off", "1 Oct Max", "2 Oct Max"}, clamp(o.arpBendToOctave, 0, 2)), kMpeGroupPerf);
+            mpe_.arpPressOn    = add(boolParam(MPC_MPE_ARP_PRESS_ON_ID, "MPE Arp Press On", o.arpPressOn), kMpeGroupPerf);
+            mpe_.arpPressDest  = add(choiceParam(MPC_MPE_ARP_PRESS_DEST_ID, "MPE Arp Press Dest", ad, clamp(o.arpPressDest, 0, lastArp)), kMpeGroupPerf);
+            mpe_.arpPressDepth = add(floatParam(MPC_MPE_ARP_PRESS_DEPTH_ID, "MPE Arp Press Depth", 0.0f, 100.0f, clamp(o.arpPressDepth, 0.0f, 100.0f), "%", 0), kMpeGroupPerf);
+            mpe_.arpSlideOn    = add(boolParam(MPC_MPE_ARP_SLIDE_ON_ID, "MPE Arp Slide On", o.arpSlideOn), kMpeGroupPerf);
+            mpe_.arpSlideDest  = add(choiceParam(MPC_MPE_ARP_SLIDE_DEST_ID, "MPE Arp Slide Dest", ad, clamp(o.arpSlideDest, 0, lastArp)), kMpeGroupPerf);
+            mpe_.arpSlideDepth = add(floatParam(MPC_MPE_ARP_SLIDE_DEPTH_ID, "MPE Arp Slide Depth", 0.0f, 100.0f, clamp(o.arpSlideDepth, 0.0f, 100.0f), "%", 0), kMpeGroupPerf);
+        }
+    }
+    bool supportsMpe() const { return mpe_.on >= 0; }
+    const MpeParams& mpeParams() const { return mpe_; }
+
+    // The current MIDI Settings (safe from any thread, cheap: read it once per block in process()).
+    MpeSettings mpe() const
+    {
+        MpeSettings s;
+        if (!supportsMpe()) return s;
+        s.enabled = getBool(mpe_.on);
+        s.zone = getInt(mpe_.zone) == 1 ? MpeZone::Upper : MpeZone::Lower;
+        s.numChannels = getInt(mpe_.channels);
+        s.bendRange = getInt(mpe_.bendRange);
+        return s;
+    }
+    // The current MPE Performance settings.
+    MpePerformance mpePerformance() const
+    {
+        MpePerformance m;
+        if (!supportsMpe()) return m;
+        m.pressOn = getBool(mpe_.pressOn);
+        m.slideOn = getBool(mpe_.slideOn);
+        if (mpe_.pressDest >= 0) { m.pressDest = getInt(mpe_.pressDest); m.pressDepth = get(mpe_.pressDepth) * 0.01f; }
+        if (mpe_.slideDest >= 0) { m.slideDest = getInt(mpe_.slideDest); m.slideDepth = get(mpe_.slideDepth) * 0.01f; }
+        if (mpe_.arpBend >= 0)
+        {
+            m.arpBendToOctave = getInt(mpe_.arpBend);
+            m.arpPressOn = getBool(mpe_.arpPressOn); m.arpPressDest = getInt(mpe_.arpPressDest); m.arpPressDepth = get(mpe_.arpPressDepth) * 0.01f;
+            m.arpSlideOn = getBool(mpe_.arpSlideOn); m.arpSlideDest = getInt(mpe_.arpSlideDest); m.arpSlideDepth = get(mpe_.arpSlideDepth) * 0.01f;
+        }
+        return m;
+    }
+    // Change the MIDI Settings, telling the host about every parameter that changes (not from the audio thread).
+    void setMpe(const MpeSettings& s)
+    {
+        if (!supportsMpe()) return;
+        auto put = [this](int i, float plain) { if (get(i) != plain) { set(i, plain); notifyHostParameterChanged(i); } };
+        put(mpe_.on, s.enabled ? 1.0f : 0.0f);
+        put(mpe_.zone, s.zone == MpeZone::Upper ? 1.0f : 0.0f);
+        put(mpe_.channels, (float)s.clampedChannels());
+        put(mpe_.bendRange, (float)clamp(s.bendRange, 0, MpeSettings::kMaxBendRange));
     }
 
     // ----- parameter access (safe from any thread) ------------------------
@@ -517,6 +653,7 @@ public:
         auto getU32 = [&](uint32_t& v) { if (pos + 4 > size) return false; v = 0; for (int i = 0; i < 4; ++i) v |= (uint32_t)data[pos + (size_t)i] << (8 * i); pos += 4; return true; };
         uint32_t version = 0, n = 0;
         if (!getU32(version) || !getU32(n)) return false;
+        const uint8_t locked = mpeLockedGroups();
         for (uint32_t k = 0; k < n; ++k)
         {
             if (pos >= size) return false;
@@ -529,6 +666,7 @@ public:
             for (int i = 0; i < numParams(); ++i)
             {
                 if (params_[(size_t)i].id != id) continue;
+                if (isMpeLocked(i, locked)) break;   // MPE Parameter Lock: keep the current value
                 const Param& pr = params_[(size_t)i];
                 if (norm >= 0.0f && norm <= 1.0f && std::fabs(pr.toPlain(norm) - plain) <= 1e-4f * (1.0f + std::fabs(plain)))
                     setNormalised(i, norm);
@@ -541,6 +679,128 @@ public:
         if (getU32(extraLen) && pos + extraLen <= size && extraLen > 0) loadExtraState(data + pos, extraLen);
         stateLoadPending_.store(true, std::memory_order_release);
         return true;
+    }
+
+    // ----- The MPC MPE settings extension (mpc_mpe.h): effVendorSpecific with index kMpcMpeExtensionMagic ---------
+    int internalMpeExtension(int op, void* ptr)
+    {
+        if (!supportsMpe() || ptr == nullptr) return 0;
+        int32_t size = 0;
+        std::memcpy(&size, ptr, sizeof(size));
+        if (size < (int32_t)sizeof(MpcMpeSettingsData)) return 0;
+        if (op == kMpcMpeGet)
+        {
+            MpcMpeSettingsData* d = static_cast<MpcMpeSettingsData*>(ptr);
+            mpeSettingsToData(mpe(), *d);
+            return 1;
+        }
+        if (op == kMpcMpeSet)
+        {
+            const MpcMpeSettingsData* d = static_cast<const MpcMpeSettingsData*>(ptr);
+            MpeSettings s = mpe();
+            mpeSettingsFromData(*d, s);
+            setMpe(s);
+            // As the MPC's own MPE synths do: the MPC's MPE setup is kept when the user loads a preset.
+            const float lock = s.enabled ? 1.0f : 0.0f;
+            if (get(mpe_.lock) != lock) { set(mpe_.lock, lock); notifyHostParameterChanged(mpe_.lock); }
+            return 1;
+        }
+        return 0;
+    }
+
+    // ----- SDK tools interface (used by tools/presets.py through tools/host-sim; the MPC never calls it) -----------
+    // effVendorSpecific with index kSdkToolsMagic:
+    //   value 1: *(void**)ptr = a JSON description of the plugin and every parameter (id, kind, range, default, choices)
+    //            and built-in program; returns its length in bytes.
+    //   value 2: ptr = { int32 count; float plain[count] }: sets parameter i to plain[i] (plain units); returns count.
+    //            count must equal the number of parameters (otherwise nothing happens and 0 is returned).
+    //   The setters are not synchronised with process(): use this only from a tool such as host_sim, not on a running host.
+    //   value 3: ptr = float[numParams]: fills it with every parameter's plain value; returns numParams.
+    // Together with effGetChunk this lets a tool build the exact state chunk for a set of parameter values.
+    static constexpr int kSdkToolsMagic = 0x4D506373;   // 'MPcs'
+
+    int internalSdkTool(int op, void* ptr)
+    {
+        if (op == 1)
+        {
+            if (ptr == nullptr) return 0;
+            std::string& j = sdkJson_;
+            j.clear();
+            auto str = [&j](const std::string& v)
+            {
+                j += '"';
+                for (unsigned char c : v)
+                {
+                    if (c == '"' || c == '\\') { j += '\\'; j += (char)c; }
+                    else if (c < 0x20) { char b[8]; std::snprintf(b, sizeof(b), "\\u%04x", c); j += b; }
+                    else j += (char)c;
+                }
+                j += '"';
+            };
+            auto num = [&j](double v) { char b[48]; std::snprintf(b, sizeof(b), "%.9g", v); j += b; };
+            j += "{\"sdkTools\":1,\"name\":"; str(info_.name);
+            j += ",\"vendor\":"; str(info_.vendor);
+            { char b[24]; std::snprintf(b, sizeof(b), ",\"uniqueId\":%u", (unsigned)info_.uniqueId); j += b; }
+            j += ",\"version\":"; num(info_.version);
+            j += std::string(",\"isInstrument\":") + (info_.isInstrument ? "true" : "false");
+            j += std::string(",\"mpe\":") + (supportsMpe() ? "true" : "false");
+            j += ",\"numInputs\":"; num(info_.numInputs);
+            j += ",\"numOutputs\":"; num(info_.numOutputs);
+            j += ",\"params\":[";
+            for (int i = 0; i < numParams(); ++i)
+            {
+                const Param& pr = params_[(size_t)i];
+                const char* kind = pr.kind == Param::Kind::Bool ? "bool" : pr.kind == Param::Kind::Int ? "int"
+                                 : pr.kind == Param::Kind::Choice ? "choice" : "float";
+                j += i ? ",{" : "{";
+                j += "\"index\":"; num(i);
+                j += ",\"id\":"; str(pr.id);
+                j += ",\"name\":"; str(pr.name);
+                j += ",\"unit\":"; str(pr.unit);
+                j += ",\"kind\":"; str(kind);
+                j += ",\"min\":"; num(pr.min);
+                j += ",\"max\":"; num(pr.max);
+                j += ",\"default\":"; num(pr.def);
+                j += ",\"skew\":"; num(pr.skew);
+                j += std::string(",\"log\":") + (pr.logarithmic ? "true" : "false");
+                j += ",\"decimals\":"; num(pr.decimals);
+                j += ",\"choices\":[";
+                for (size_t c = 0; c < pr.choices.size(); ++c) { if (c) j += ','; str(pr.choices[c]); }
+                j += "]}";
+            }
+            j += "],\"programs\":[";
+            for (size_t k = 0; k < programs_.size(); ++k)
+            {
+                j += k ? ",{" : "{";
+                j += "\"name\":"; str(programs_[k].name);
+                j += ",\"values\":[";
+                for (size_t v = 0; v < programs_[k].plainValues.size(); ++v) { if (v) j += ','; num(programs_[k].plainValues[v]); }
+                j += "]}";
+            }
+            j += "]}";
+            *static_cast<void**>(ptr) = const_cast<char*>(j.data());
+            return (int)j.size();
+        }
+        if (op == 2)
+        {
+            if (ptr == nullptr) return 0;
+            int32_t count = 0;
+            std::memcpy(&count, ptr, sizeof(count));
+            const float* v = reinterpret_cast<const float*>(static_cast<const char*>(ptr) + sizeof(int32_t));
+            // The buffer's size cannot be checked, so insist it holds exactly one value per parameter; anything else is ignored.
+            if (count != numParams()) return 0;
+            for (int i = 0; i < count; ++i) set(i, v[i]);
+            stateLoadPending_.store(true, std::memory_order_release);
+            return count;
+        }
+        if (op == 3)
+        {
+            if (ptr == nullptr) return 0;
+            float* out = static_cast<float*>(ptr);
+            for (int i = 0; i < numParams(); ++i) out[i] = get(i);
+            return numParams();
+        }
+        return 0;
     }
 
     int numPrograms() const { return programs_.empty() ? 1 : (int)programs_.size(); }
@@ -556,7 +816,9 @@ public:
         if (programs_.empty() || i < 0 || i >= (int)programs_.size()) return;
         currentProgram_ = i;
         const Program& p = programs_[(size_t)i];
-        for (int k = 0; k < numParams() && k < (int)p.plainValues.size(); ++k) set(k, p.plainValues[(size_t)k]);
+        const uint8_t locked = mpeLockedGroups();
+        for (int k = 0; k < numParams() && k < (int)p.plainValues.size(); ++k)
+            if (!isMpeLocked(k, locked)) set(k, p.plainValues[(size_t)k]);
         stateLoadPending_.store(true, std::memory_order_release);
     }
 
@@ -570,6 +832,18 @@ public:
 
 protected:
     static const int kMaxMidiEvents = 1024;
+
+    // MPE Parameter Lock bookkeeping: which group each parameter belongs to, and which groups are locked right now.
+    static constexpr uint8_t kMpeGroupMidi = 1, kMpeGroupPerf = 2;
+    uint8_t mpeLockedGroups() const
+    {
+        if (!supportsMpe()) return 0;
+        return (uint8_t)((getBool(mpe_.lock) ? kMpeGroupMidi : 0) | (getBool(mpe_.perfLock) ? kMpeGroupPerf : 0));
+    }
+    bool isMpeLocked(int i, uint8_t lockedGroups) const
+    {
+        return lockedGroups != 0 && i >= 0 && (size_t)i < mpeGroup_.size() && (mpeGroup_[(size_t)i] & lockedGroups) != 0;
+    }
 
     Transport fetchTransport()
     {
@@ -619,12 +893,15 @@ protected:
     std::vector<Param> params_;
     std::vector<std::atomic<float>*> values_;   // heap-allocated so the vector can grow during construction
     std::vector<Program> programs_;
+    MpeParams mpe_;
+    std::vector<uint8_t> mpeGroup_;   // per parameter: 0, kMpeGroupMidi or kMpeGroupPerf
     int currentProgram_ = 0;
     double sampleRate_ = 44100.0;
     int blockSize_ = 128;
     bool prepared_ = false;
     std::atomic<bool> stateLoadPending_{false};
     std::vector<uint8_t> stateBuffer_;
+    std::string sdkJson_;
     MidiEvent midiIn_[kMaxMidiEvents];
     int numMidiIn_ = 0;
     MidiEvent midiOut_[kMaxMidiEvents];
@@ -686,6 +963,11 @@ inline VstIntPtr dispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntP
                     if (pr.choices[i] == str) { p->set(index, (float)i); return 1; }
                 return 0;
             }
+            if (pr.kind == Param::Kind::Bool)   // the words it displays ("On"/"Off") read back too
+            {
+                if (!std::strcmp(str, "On") || !std::strcmp(str, "on"))   { p->set(index, 1.0f); return 1; }
+                if (!std::strcmp(str, "Off") || !std::strcmp(str, "off")) { p->set(index, 0.0f); return 1; }
+            }
             char* end = nullptr; double v = std::strtod(str, &end);
             if (end == str) return 0;
             p->set(index, (float)v); return 1;
@@ -743,7 +1025,10 @@ inline VstIntPtr dispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntP
         case effGetVendorString: copyString(str, kVstMaxVendorStrLen + 1, p->info().vendor); return 1;
         case effGetProductString: copyString(str, kVstMaxProductStrLen + 1, p->info().name); return 1;
         case effGetVendorVersion: return p->info().version;
-        case effVendorSpecific: return 0;
+        case effVendorSpecific:
+            if (index == Plugin::kSdkToolsMagic) return (VstIntPtr)p->internalSdkTool((int)value, ptr);
+            if (index == kMpcMpeExtensionMagic) return (VstIntPtr)p->internalMpeExtension((int)value, ptr);
+            return 0;
         case effCanDo:
         {
             if (str == nullptr) return 0;
@@ -751,6 +1036,7 @@ inline VstIntPtr dispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntP
             if (!std::strcmp(str, "receiveVstEvents") || !std::strcmp(str, "receiveVstMidiEvent")) return receives ? 1 : -1;
             if (!std::strcmp(str, "sendVstEvents") || !std::strcmp(str, "sendVstMidiEvent")) return p->info().sendsMidi ? 1 : -1;
             if (!std::strcmp(str, "receiveVstTimeInfo")) return 1;
+            if (!std::strcmp(str, "MPE") || !std::strcmp(str, kMpcMpeCanDo)) return p->supportsMpe() ? 1 : 0;
             if (!std::strcmp(str, "bypass")) return -1;
             if (!std::strcmp(str, "offline")) return -1;
             return 0;

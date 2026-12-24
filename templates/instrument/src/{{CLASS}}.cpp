@@ -122,7 +122,7 @@ public:
         addProgram("Init",  {1, 5,   200,  70, 300, 4000, -6});
         addProgram("Pad",   {0, 400, 1000, 80, 900, 1200, -8});
         addProgram("Pluck", {1, 1,   120,  0,  150, 6000, -6});
-    }
+{{MPE_ENABLE}}    }
 
     // Called once before audio starts and whenever the sample rate changes.
     // HOW TO: allocate buffers / tables HERE (never in process()).

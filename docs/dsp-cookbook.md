@@ -193,6 +193,9 @@ Inside `handle()`:
 - Never leave a voice sounding after all-notes-off: the MPC sends it when you press Stop.
 - Only instruments receive MIDI. An effect that wants MIDI (`wantsMidi = true`) will still
   get none on the MPC.
+- MPE instruments: call `enableMpe()` last in the constructor, feed every event to an
+  `mpc::dsp::MpeInput` (`dsp/mpe.h`) first, and pass the channel to `noteOn` / `noteOff`.
+  Full recipe in `mpe.md`; `examples/SimpleSynth` does it.
 
 ## 7. Parameter design for the MPC screen
 

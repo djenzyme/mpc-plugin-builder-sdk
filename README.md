@@ -22,7 +22,8 @@ flowchart LR
 %%   1. Describe the plugin to your AI agent in plain language.
 %%   2. The agent writes a project in plugins/<Name>/ (C++, UI, presets).
 %%   3. tools/build.py builds it for every MPC with one command.
-%%   4. Install it: copy to a USB drive / SD card, or send it over the network.
+%%   4. Install it: copy to a USB drive / SD card, send it over the network,
+%%      or install it into the MPC desktop software on this computer.
 %%      Effects also go on an MPC Sample, through its microSD card.
 %%   5. Play it: it is listed in the MPC browser under External Plugins
 %%      (on an MPC Sample, at the bottom of the FX Select list as a Knob FX).
@@ -34,14 +35,16 @@ flowchart LR
     C["<b>3. Build</b><br/>tools/build.py<br/>one command, every MPC"]
     D1["<b>MPC hardware</b><br/>copy to USB drive / SD card<br/>'VST2 Plugins' folder"]
     D2["<b>MPC hardware</b><br/>over the network<br/>tools/mpc_remote.py"]
-    D3["<b>MPC Sample</b> (effects only)<br/>microSD card,<br/>SD Card Access mode"]
+    D3["<b>MPC desktop software</b><br/>macOS / Windows<br/>tools/mpc_local.py"]
+    D4["<b>MPC Sample</b> (effects only)<br/>microSD card,<br/>SD Card Access mode"]
     E["<b>5. Play</b><br/>MPC browser:<br/>External Plugins"]
     F["<b>5. Play</b><br/>MPC Sample: Knob FX,<br/>FX Select list"]
 
     A --> B --> C
     C -->|"4. Install"| D1 --> E
     C -->|"4. Install"| D2 --> E
-    C -->|"4. Install"| D3 --> F
+    C -->|"4. Install"| D3 --> E
+    C -->|"4. Install"| D4 --> F
 ```
 
 Each step is explained, with a larger diagram, in **[docs/workflow.md](docs/workflow.md)**.
@@ -49,7 +52,7 @@ Each step is explained, with a larger diagram, in **[docs/workflow.md](docs/work
 ## Start here
 
 - See **[GETTING_STARTED.md](GETTING_STARTED.md)**: clone this repo, build an example, put it on your MPC, then describe your own plugin.
-- Point Claude Code or Codex at this folder. `AGENTS.md` and the skills in `.claude/skills/` / `.agents/skills/` teach the agent the whole workflow.
+- Point Claude Code, Codex or another coding agent (GitHub Copilot, Cursor, Gemini CLI, OpenCode) at this folder. `AGENTS.md` and the skills in `.agents/skills/` (copied to `.claude/skills/` for Claude Code) teach the agent the whole workflow.
 
 ## Example prompts
 
@@ -72,13 +75,13 @@ Paste one of these prompts into your agent with the SDK folder open:
 | Folder | Contents |
 |---|---|
 | `framework/` | `mpc_plugin.h`: header-only plugin framework (parameters, MIDI, transport, state, programs). `mpc_vst2_abi.h`: clean-room description of the VST 2.4 binary interface. `dsp/`: oscillators, filters, envelopes, delay lines, LFOs, voice allocation, smoothing, tempo helpers. |
-| `tools/` | `build.py` (one-command cross-compile for both MPC CPU families + native), `host-sim/` (a command-line host that behaves like the MPC for testing on your computer), `validate.py`, `gen_ui.py`, `package.py`, `mpc_remote.py` (install and manage plugins on an MPC over the network), `new_plugin.py`, `make_ui_kit.py` (film-strip knobs, faders, switches), `make_knob.py`, `docker/`. |
-| `examples/` | `SimpleSynth` (8-voice subtractive synth with presets), `StereoDelay` (tempo-synced effect), `DrumSynth` (multi-output drum instrument). Complete projects you can build and copy. |
+| `tools/` | `build.py` (one-command cross-compile for both MPC CPU families + native, and with `--desktop` the MPC software for macOS/Windows, Intel and ARM, from any computer), `host-sim/` (a command-line host that behaves like the MPC for testing on your computer), `validate.py`, `gen_ui.py`, `package.py`, `mpc_remote.py` (install and manage plugins on an MPC over the network), `mpc_local.py` (install a desktop build into the MPC software on this computer), `presets.py` (make, check and import MPC preset files: numbered, in groups and folders), `new_plugin.py`, `make_ui_kit.py` (film-strip knobs, faders, switches), `make_knob.py`, `make_tile.py` (an instrument's Sounds mode tile and Track Edit icon), `docker/`. |
+| `examples/` | `SimpleSynth` (8-voice subtractive synth with presets), `StereoDelay` (tempo-synced effect), `DrumSynth` (multi-output drum instrument); and five showcase plugins with illustrated touch pages and desktop windows: `Modal` (modal physical modelling), `Orbit` (generative Euclidean polyrhythms), `Bloom` (granular cloud and freeze), `Cathedral` (FDN shimmer reverb), `Sympathy` (chord resonator). Complete projects you can build and copy. |
 | `templates/` | Minimal instrument and effect projects used by `new_plugin.py`. |
-| `docs/` | The [workflow](docs/workflow.md) from idea to installed plugin, the [supported MPCs](docs/supported-devices.md) and how they differ, and the specifications: plugin folder and `plugin.json`, the host contract, MPC Sample Knob FX (`knob-fx.md`), the scripted UI JSON system (`ui-reference.md`), building, testing, presets, troubleshooting, FAQ and legal notes, and the [changelog](docs/changelog.md). |
+| `docs/` | The [workflow](docs/workflow.md) from idea to installed plugin, the [supported MPCs](docs/supported-devices.md) and how they differ, and the specifications: plugin folder and `plugin.json`, the host contract, MPC Sample Knob FX (`knob-fx.md`), MPE instruments (`mpe.md`), the scripted UI JSON system (`ui-reference.md`) and its desktop layouts (`desktop-gui.md`), the Sounds mode tile and Track Edit icon (`plugin-images.md`), building, testing, presets, troubleshooting, FAQ and legal notes, and the [changelog](docs/changelog.md). |
 | `ui-kit/` | Stylish unipolar/bipolar film-strip knobs and faders plus matching switches, in several colour themes. `ui.json` uses them through the `knob`, `fader` and `switch` widgets. |
 | `schemas/` | JSON Schemas for `plugin.json` and `ui.json`. |
-| `.claude/skills/`, `.agents/skills/` | Agent skills: new, dsp, ui, build, test, package, presets, deploy (install on an MPC over the network), troubleshoot. |
+| `.agents/skills/` (and its generated copy `.claude/skills/`) | Agent skills: new, dsp, ui, images, build, test, package, presets, find (find MPCs on the network), deploy (install on an MPC over the network), local (install into the MPC desktop software), troubleshoot. |
 
 ## Requirements
 
@@ -117,4 +120,4 @@ The Blofeld and Hydra MIDI test plugins are not released. An existing tag is nev
 
 ## Licence
 
-MIT. Contains no Steinberg VST SDK code. "VST" is a trademark of Steinberg Media Technologies GmbH. See `LICENSE` and `docs/faq-and-legal.md`.
+MIT, except the fonts in `tools/fonts/` (Titillium Web and Roboto, used only by the preview tool), which are under the SIL Open Font License 1.1 (see `tools/fonts/README.md`). Contains no Steinberg VST SDK code. "VST" is a trademark of Steinberg Media Technologies GmbH. See `LICENSE` and `docs/faq-and-legal.md`.

@@ -2,10 +2,11 @@
 """Create a new MPC plugin project from a template.
 
 Usage:
-    python tools/new_plugin.py "Wobble Bass" --vendor "Acme Audio" [--kind instrument|effect] [--dir plugins]
+    python tools/new_plugin.py "Wobble Bass" --vendor "Acme Audio" [--kind instrument|effect] [--mpe] [--dir plugins]
 
 Copies templates/<kind>/ to <dir>/<Name>/ and fills in the placeholders:
-    {{NAME}} {{CLASS}} {{VENDOR}} {{UID}} {{SLUG}} {{KIND}} {{IS_INSTRUMENT}} {{NUM_INPUTS}} {{NUM_OUTPUTS}}
+    {{NAME}} {{CLASS}} {{VENDOR}} {{UID}} {{SLUG}} {{KIND}} {{IS_INSTRUMENT}} {{NUM_INPUTS}} {{NUM_OUTPUTS}} {{SDK_VERSION}}
+    {{MPE_ENABLE}} (the enableMpe() call with --mpe, otherwise nothing)
 
 Standard library only. Python 3.9+.
 """
@@ -20,6 +21,15 @@ import sys
 
 SDK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES_DIR = os.path.join(SDK_ROOT, "templates")
+
+
+def sdk_version() -> str:
+    """The SDK version from <sdk>/VERSION (e.g. "1.2"), or "unknown" if the file is missing (same as build.py)."""
+    try:
+        with open(os.path.join(SDK_ROOT, "VERSION")) as f:
+            return f.read().strip() or "unknown"
+    except OSError:
+        return "unknown"
 
 ILLEGAL_FILENAME_CHARS = '"#@,;:<>*^|?\\/'  # the exact set the MPC strips when it builds the folder name
 
@@ -68,6 +78,15 @@ def legal_filename(s: str) -> str:
 # Substitution
 # ---------------------------------------------------------------------------
 
+MPE_ENABLE = """
+        // MPE (docs/mpe.md): the standard MPE parameters, after all of yours (parameter order is permanent).
+        // The MPC sets the zone, channels and bend range through them; the touch UI gets the MPE settings page.
+        // HOW TO: in process(), read mpe() and mpePerformance() once per block and feed every MIDI event to an
+        // mpc::dsp::MpeInput (dsp/mpe.h) for per-note bend, Press and Slide; examples/SimpleSynth shows it all.
+        enableMpe();
+"""
+
+
 def escape_for(ext: str, value: str) -> str:
     """Escape a substitution value so it stays valid inside .json and .cpp string literals."""
     if ext == ".json":
@@ -79,7 +98,7 @@ def escape_for(ext: str, value: str) -> str:
 
 def substitute(text: str, subs: dict, ext: str) -> str:
     for key, value in subs.items():
-        text = text.replace("{{" + key + "}}", escape_for(ext, value))
+        text = text.replace("{{" + key + "}}", value if key == "MPE_ENABLE" else escape_for(ext, value))
     return text
 
 
@@ -89,6 +108,8 @@ def main() -> int:
     ap.add_argument("--vendor", required=True, help='Manufacturer / your name, e.g. "Acme Audio"')
     ap.add_argument("--kind", choices=["instrument", "effect"], default="instrument",
                     help="instrument (receives MIDI, makes sound) or effect (processes audio). Default: instrument")
+    ap.add_argument("--mpe", action="store_true",
+                    help="instruments: support MPE (per-note pitch bend, pressure and slide; docs/mpe.md)")
     ap.add_argument("--dir", default=os.path.join(SDK_ROOT, "plugins"),
                     help="Parent folder for the new project (default: <sdk>/plugins)")
     args = ap.parse_args()
@@ -105,6 +126,10 @@ def main() -> int:
         print("WARNING: plugin names longer than 32 characters are truncated by the VST2 host. Consider a shorter name.")
     if len(vendor) > 64:
         print("WARNING: manufacturer names longer than 64 characters are truncated by the VST2 host.")
+
+    if args.mpe and args.kind != "instrument":
+        print("ERROR: --mpe is for instruments; effects get no MIDI on the MPC.")
+        return 1
 
     template_dir = os.path.join(TEMPLATES_DIR, args.kind)
     if not os.path.isdir(template_dir):
@@ -133,6 +158,8 @@ def main() -> int:
         "IS_INSTRUMENT": "true" if is_instrument else "false",
         "NUM_INPUTS": "0" if is_instrument else "2",
         "NUM_OUTPUTS": "2",
+        "SDK_VERSION": sdk_version(),   # plugin.json "sdk-version": the SDK this project was created with
+        "MPE_ENABLE": MPE_ENABLE if args.mpe else "",
     }
 
     created = []
@@ -160,6 +187,22 @@ def main() -> int:
                     fh.write(substitute(text, subs, ext))
             created.append(out_rel)
 
+    if args.mpe:
+        # "supportsMPE": the MPC shows an MPE badge on the plugin's Sounds mode tile and "MPE" beside it in the
+        # plugin browser (docs/mpe.md). tools/build.py keeps the output plugin.json in step with enableMpe().
+        pj_path = os.path.join(dest, "plugin.json")
+        with open(pj_path, "r", encoding="utf-8") as fh:
+            pj = json.load(fh)
+        out = {}
+        for k, v in pj.items():
+            out[k] = v
+            if k == "category":
+                out["supportsMPE"] = True
+        out.setdefault("supportsMPE", True)
+        with open(pj_path, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(out, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+
     rel_dest = os.path.relpath(dest, os.getcwd())
     if rel_dest.startswith(".."):
         rel_dest = dest
@@ -177,6 +220,8 @@ def main() -> int:
     print("  Manufacturer: %s" % vendor)
     print("  Unique ID:    %s   (plugin.json \"uid\" and the C++ uniqueId - keep them equal)" % subs["UID"])
     print("  Class:        %s   (src/%s.cpp)" % (subs["CLASS"], subs["CLASS"]))
+    if args.mpe:
+        print("  MPE:          yes (enableMpe() in the constructor, \"supportsMPE\": true in plugin.json; see docs/mpe.md)")
     print("  Output:       build/%s - VST - %s/" % (legal_filename(vendor), folder_name))
     print()
     print("Next steps:")

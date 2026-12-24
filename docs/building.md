@@ -15,17 +15,48 @@ This:
 3. Copies `plugin.json`, generates (or copies) the `Plugin Skins`, copies the project's `Content/` folder (samples, wavetables, ...) if there is one, writes `version.xml`.
 4. Runs the validator.
 
-Options: `--target native|arm32|arm64|desktop|all`, `--debug`, `--no-ui`, `--no-validate`, `--toolchain zig|gcc|docker`, `--define NAME=VALUE`, `--verbose`.
+Options: `--no-presets` (skip making `Presets/` from `presets/presets.json`), `--target native|arm32|arm64|all`, `--desktop`, `--desktop-platforms all|this|<list>`, `--debug`, `--no-ui`, `--no-validate`, `--toolchain zig|gcc|docker`, `--define NAME=VALUE`, `--verbose`.
 
-### Desktop VST2 (`--target desktop`)
+### Desktop builds for the MPC software on your computer (`--desktop`)
 
-`python tools/build.py plugins/<Name> --target desktop` builds the same plugin as a generic VST2 for the computer you are on, so it can be loaded in a desktop VST2 host (Reaper, MPC Software, and so on). It does not build the MPC folder. There is no UI: the host shows its own parameter list (the MPC `Plugin Skins` are not used).
+```
+python tools/build.py plugins/MyPlugin --desktop                      # standalone MPCs + all four desktop platforms
+python tools/build.py plugins/MyPlugin --desktop --desktop-platforms this   # + only this computer (quicker)
+python tools/build.py plugins/MyPlugin --desktop --desktop-platforms macOS-arm64,windows-intel64
+```
 
-- **macOS**: `build/desktop/<Name>.vst`, a universal (arm64 + x86_64) bundle, ad-hoc signed, exporting both `VSTPluginMain` and `main_macho`. Copy it to `~/Library/Audio/Plug-Ins/VST/`. Needs Apple's command line tools (`xcode-select --install`) for the universal build; otherwise it falls back to a build for this CPU only.
-- **Windows**: `build/desktop/<Name>/<slug>.dll` (64-bit) with `plugin.json` and `Content/` beside it. Copy the whole folder into the host's VST2 folder.
-- **Linux**: `build/desktop/<Name>/<slug>.so`, same layout; copy it to `~/.vst`.
-- `Content/` goes with the plugin (inside the bundle's `Contents/Resources` on macOS), and `mpc_resources.h` finds it there.
-- The desktop build is for a quick listen and for hosts like Reaper; many current hosts have dropped VST2, so check yours. The Windows and Linux outputs are cross-compile-checked only; the macOS bundle has been run through `host_sim`.
+Without `--desktop`, only the standalone (ARM Linux) libraries are built. With it, the same output folder also gets one library per desktop platform and `plugin.json` in that folder gains the matching keys:
+
+| `plugin.json` key | Library | For |
+|---|---|---|
+| `macOS-arm64` | `VST/macOS-arm64/<Name>.vst` | MPC software on Apple silicon Macs |
+| `macOS-intel64` | `VST/macOS-intel64/<Name>.vst` | MPC software on Intel Macs |
+| `windows-intel64` | `VST/windows-intel64/<slug>.dll` | MPC software on 64-bit Intel/AMD Windows |
+| `windows-arm64` | `VST/windows-arm64/<slug>.dll` | MPC software on ARM Windows |
+
+The standalone MPCs ignore these keys, and the desktop software ignores `file32`/`file64`, so one folder works everywhere. A macOS entry is a `.vst` bundle (the library plus an `Info.plist`, ad-hoc signed); the plugin's `Content/` and `Plugin Skins/` stay in the plugin folder, and `mpc_resources.h` finds them there.
+
+**Any computer can build all of them.** The Zig toolchain is a cross compiler with the Windows (MinGW) and macOS system headers and libraries built in, so a Mac builds the Windows DLLs, Windows builds the macOS bundles, and so on, with no extra installs. (The `gcc` and `docker` toolchains have no desktop cross compilers; with them `--desktop` only builds this computer's own platform.) What a cross build cannot do is *run* the result: only the library for your own computer can be loaded in a host here to test it. See *Code signing* below for what signing is needed.
+
+To try the desktop build in the MPC software, use `python tools/mpc_local.py install plugins/MyPlugin` (see `docs/install-and-test.md`). The `.vst` bundle and `.dll` also work in other VST2 hosts (copy the bundle to `~/Library/Audio/Plug-Ins/VST/`, the DLL beside the host's VST2 plugins), but there is no touch UI there: the host shows its own parameter list.
+
+### Code signing
+
+| | Trying it on your own computer | Sharing it with other people |
+|---|---|---|
+| **macOS** | Nothing to do. The build ad-hoc signs the libraries (free, automatic). The MPC software is built with library validation off (`build/Mac/MPC.entitlements`: `disable-library-validation`), so it accepts any *valid* signature; Apple silicon refuses code with none. | A downloaded plugin carries a quarantine flag and macOS blocks it unless it is signed with a **Developer ID Application** certificate (paid Apple Developer Program) *and* notarized. Without that, the zip's `INSTALL.txt` gives Mac users one Terminal command (`xattr -dr com.apple.quarantine ...`) that unblocks it. |
+| **Windows** | Nothing to do: Windows loads an unsigned DLL. | Optional. A signature avoids "unknown publisher" warnings and is needed only on PCs with Smart App Control or a strict policy. |
+
+Options (with `--desktop`):
+
+```
+python tools/signing.py                        # what certificates this computer has, and what the build would do
+--mac-sign auto|adhoc|none|<certificate>       # default auto
+--notarize <profile>                           # with a Developer ID: notarize and staple (macOS only)
+--win-sign auto|none|<thumbprint>              # default auto (Windows only; uses signtool)
+```
+
+`auto` uses a Developer ID certificate (macOS) or code signing certificate (Windows) only when there is **exactly one**; with several (say a company's and a personal one) it will not guess, signs ad-hoc / not at all, and says which certificates it found so you can choose with `--mac-sign "<name or SHA-1>"`. Create the notarization profile once with `xcrun notarytool store-credentials <name>`. Signing needs the operating system's own tool, so macOS libraries are only signed with a certificate on a Mac and Windows DLLs only on Windows; a build on another system still works for trying out (the linker ad-hoc signs the arm64 macOS library, and Intel Macs and Windows load unsigned code) and the build summary says so. At the end of a `--desktop` build the summary states how each library is signed and whether the plugin will work on this computer, and if not why. Signing with a certificate makes macOS show a keychain dialog ("codesign wants to sign using key ..."): enter your login password and click Allow (or Always Allow). `package.py` only puts a desktop library into a shared zip if it is properly signed (macOS: Developer ID and notarized; Windows: Authenticode); otherwise it leaves it out and the zip is for standalone MPCs only (`--allow-unsigned-desktop` overrides). `mpc_local.py install` also repairs a missing macOS signature with an ad-hoc one and clears the download flag. The Developer ID signing path was tested here; notarization and Windows signing were written against the tools' documented behaviour but not run (no notary profile or Windows machine was available).
 
 ## Toolchain: zig (default, recommended)
 
@@ -75,6 +106,7 @@ Flags: `-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard` for arm32, `-march=arm
 ## Rules the validator enforces
 
 - ELF 32-bit ARM for `file32`, ELF 64-bit AArch64 for `file64`.
+- For each desktop key present: a 64-bit Mach-O of the right CPU inside a `.vst` bundle with an `Info.plist`, or a PE DLL of the right CPU, exporting `VSTPluginMain`.
 - `VSTPluginMain` exported.
 - Only `libc`, `libm`, `libpthread`, `libdl`, `librt`, `libgcc_s` and the dynamic loader as dependencies. A dynamic `libstdc++` dependency is a warning.
 - Highest required glibc symbol version ≤ 2.39 (warning above 2.36); `GLIBCXX` ≤ 3.4.32 if present.

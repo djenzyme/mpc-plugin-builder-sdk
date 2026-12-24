@@ -2,12 +2,63 @@
 
 All notable changes to the MPC Plugin SDK are recorded here, newest first.
 
-## Unreleased (will become 1.2)
+## 1.2
 
-### Added
+### New
 
-- **`VERSION` file** at the SDK root holding the SDK version. `python tools/build.py --version`
-  prints it, and every build logs it, so you can tell which SDK a plugin was built with.
+- **MPE instruments.** An instrument can now respond to MPE: each note gets its own pitch bend, pressure and
+  slide, from the pads or an MPE controller. It takes one line of code, and the MPC shows an MPE badge on the
+  instrument. Simple Synth now plays MPE.
+- **Plugins in the MPC desktop software.** Plugins can also be built for MPC 3 on Mac and Windows, and installed
+  on your own computer to try them (MPC 3.10.2 or later). They can have their own window there, and their own
+  panel in Program Edit.
+- **Signing for desktop builds**, so you can share them with other people. Mac notarisation and Windows signing
+  have not been tested yet.
+- **Presets as MPC preset files**, organised in folders, as an alternative to presets built into the plugin.
+- **Pictures on plugin screens**: artwork, pictures that change with a setting, and simple animations.
+- **A tile and an icon for instruments**, shown in the MPC's Sounds browser and on the Track Edit button.
+- **Five new example plugins** to learn from and play with, each with presets, illustrated screens and its own
+  desktop window:
+  - **Modal**: struck bells, wooden bars, glass, metal plates and drums.
+  - **Orbit**: evolving rhythms and melodies that play themselves, in time with your song.
+  - **Bloom**: turns any sound into a shimmering cloud, and can freeze it.
+  - **Cathedral**: a large reverb with an optional shimmering, pitched tail.
+  - **Sympathy**: makes any sound ring with a chord of strings.
+
+  Bloom, Cathedral and Sympathy also work on the MPC Sample.
+- **Guidance on designing plugin screens**, for the MPC and the desktop software, and build warnings when text is
+  too small to read, a control too small to touch, or colours too close to read.
+- **Install on your MPC without typing its IP address.** Ask your AI agent to "install it on my MPC" and it finds
+  the MPC on your network. If you have more than one, it asks which.
+- **See a plugin's screens without an MPC**, as pictures on your computer, with problems such as overlapping
+  controls pointed out.
+- **Listen to a plugin on your computer**: the test tool can save a sound file of it.
+- **Works with more AI agents**: GitHub Copilot, Cursor, Gemini CLI and OpenCode, as well as Claude Code and
+  Codex.
+- **A version number for the SDK.** Every build shows it, and each new plugin records the version it was made with.
+
+### Changed
+
+- **Easier to read and to touch.** Plugin screens on the MPC have bigger buttons and faders and lighter text.
+  Desktop windows use larger text, so they stay readable when scaled down. All the examples follow this, and Drum
+  Synth now has its own desktop window. Rebuild your plugins to get the new screens.
+- **Track Edit icons look like the MPC's own**: round, in the colours of the instrument's tile, with a white
+  arrow. The build warns about an icon that does not.
+- Shared plugins leave out desktop builds that are not properly signed, because they would not load on other
+  people's computers.
+- A plugin uses either built-in presets or preset files, never both.
+- Your AI agent still asks before installing, updating or removing anything, on your computer or on an MPC.
+
+### Fixed
+
+- Switches, choice buttons and the MPE settings could be hard or impossible to press, on the MPC and in the
+  desktop software.
+- A picture with an empty name could crash the MPC. The build now checks every picture on a plugin's screens.
+- Some text on plugin screens was blank, and a screen with incomplete text settings showed as an empty box.
+- Tabs and "…" buttons in a desktop window could ignore clicks.
+- Pictures in a desktop window could look cut off or out of place.
+- The Stereo Delay example now has presets.
+- Smaller fixes to building, presets, packaging, the screen preview and the documentation.
 
 ## 1.1
 

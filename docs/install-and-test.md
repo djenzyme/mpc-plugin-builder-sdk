@@ -12,6 +12,15 @@ The host simulator (`tools/host-sim`) is a small command-line VST2 host that beh
 # Instruments: --notes 48,52,55 picks the notes played. --playing simulates transport running.
 # Effects: a sine tone and a noise burst are fed through the plugin.
 
+# Hear it with chosen settings: render plays a phrase (instruments) or a test signal (effects) and writes a WAV
+.sdk-tools/host_sim build/native/<slug>.dylib render --program 2 --out build/program2.wav
+.sdk-tools/host_sim build/native/<slug>.dylib render --set Cutoff=800 --set Wave=Saw --notes 0:48:100:1,1:55:90:1 --out build/a.wav
+.sdk-tools/host_sim build/native/<slug>.dylib render --input pad --at 3:Freeze=On --seconds 8 --out build/freeze.wav
+# --set Name=V sets a parameter by its screen name (a plain value, a choice label, On/Off for switches);
+# --at t:Name=V changes one t seconds in; --notes t:note:velocity:duration,... (seconds); --cc, --bend;
+# --input drums|pluck|pad|tone|noise|silence|file.wav for effects; --bpm, --stopped (transport off),
+# --seconds, --sr, --block, --24bit. It prints peak and RMS per second and the CPU it took.
+
 # Print the parameter list the MPC will see
 .sdk-tools/host_sim build/native/<slug>.dylib dump
 ```
@@ -43,7 +52,25 @@ python3 tools/mpc_remote.py 192.168.1.50 add some-plugin.zip
 python3 tools/mpc_remote.py 192.168.1.50 export --all --out ~/mpc-backup
 ```
 
-It needs the setup from step 4 above (MPC OS 3.10.1+, Enable Enhancements, External Plugin Support) plus **developer mode**, which starts the MPC's SSH server: Preferences → Info, tap the version value 3 times, the serial number value 2 times, the firmware version once. Run `python3 tools/mpc_remote.py <ip> doctor` if it will not connect; it explains what is missing. It only writes inside the `VST2 Plugins` folder of the drive you choose. Switch developer mode off again when you are done on a network you do not control. With Claude Code or Codex, just ask: "install this on my MPC at 192.168.1.50".
+It needs the setup from step 4 above (MPC OS 3.10.1+, Enable Enhancements, External Plugin Support) plus **developer mode**, which starts the MPC's SSH server: Preferences → Info, tap the version value 3 times, the serial number value 2 times, the firmware version once. You do not need its IP address: `python3 tools/mpc_discover.py` lists the MPCs on the network (they announce themselves over mDNS) and says which are ready, and `mpc_remote.py` finds the MPC by itself when you leave the address out (the only MPC on the network) or give its model or host name instead (`mpc_remote.py "MPC XL" add plugins/MySynth`). Run `python3 tools/mpc_remote.py doctor` if it will not connect; it explains what is missing. It only writes inside the `VST2 Plugins` folder of the drive you choose. Switch developer mode off again when you are done on a network you do not control. With Claude Code or Codex, just ask: "install this on my MPC".
+
+## 2b. Try it in the MPC software on your computer
+
+The MPC desktop software (macOS and Windows) finds plugins in its own `VST2 Plugins` folder, in the same `<Manufacturer> - VST - <Name>` format. Build the desktop libraries as well, then install:
+
+```
+python3 tools/build.py plugins/MyPlugin --desktop
+python3 tools/mpc_local.py install plugins/MyPlugin     # also takes a built folder or a zip
+python3 tools/mpc_local.py list | where | remove "<name>"
+```
+
+Plugins are installed into `MPC 3/VST2 Plugins` inside your Documents folder (easy to find; `mpc_local.py where` prints the exact path). The MPC software also still scans its older folders (`~/Library/Application Support/Akai/MPC 3/VST2 Plugins` on macOS, `C:\ProgramData\Akai\MPC 3\VST2 Plugins` on Windows), and `list` and `remove` look there too. If the MPC software is already running, choose **Tools > Rescan 'External' Plugins** to refresh the plugin list; if it is not running, the plugin appears the next time you start it. After updating a plugin that a project already uses, remove and re-add it on the track. On Windows, a plugin that is loaded cannot be replaced: close the project or quit the MPC software first.
+
+Unlike on a standalone MPC there is no External Plugin Support switch to turn on: the desktop software always looks. **The MPC desktop software must be version 3.10.2 or later**; older versions cannot scan this kind of VST2 plugin, so it will not appear.
+
+### Presets
+
+If the plugin has MPC preset files (`plugins/<Name>/presets/presets.json`, see `docs/presets.md`), the build makes them into `Presets/` in the output folder. Each file names the plugin (`file="VST:<plugin name>"`), not a path on disk, so the presets work wherever the folder is copied (an installer, by hand, a USB drive, a zip), from the plugin's preset browser and from the MPC's file browser (`docs/presets.md`, "How a preset names its plugin").
 
 ## 3. Check the UI
 

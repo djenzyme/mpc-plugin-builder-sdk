@@ -19,7 +19,10 @@
         },
         "qlinkGroups": {
             "type": "string",
-            "enum": ["columns", "rows"],
+            "enum": [
+                "columns",
+                "rows"
+            ],
             "default": "columns",
             "description": "Whether a Q-Link group of four knobs (and the rectangle the MPC draws around it) is a column or a row of the 4 x 4 grid. One choice for the whole plugin."
         },
@@ -41,7 +44,7 @@
                 },
                 "muted": {
                     "$ref": "#/definitions/argb",
-                    "description": "Parameter name colour. Default ff6a6a6c."
+                    "description": "Parameter name colour. Default ff9a9a9e. Text needs 4.5:1 contrast against the background (docs/ui-design.md)."
                 }
             },
             "additionalProperties": false
@@ -97,6 +100,67 @@
             "minimum": 2,
             "default": 127,
             "description": "Number of frames in knobImage."
+        },
+        "mpe": {
+            "description": "Only for plugins that call enableMpe(). The generator adds a page, \"MPE\" (MIDI Settings and MPE Performance), as a sub-page of one of your pages, with an \"MPE\" button at the top right of that page to open it. Leave this out for the defaults (the first page, button at x 1141, y 2). false: no MPE page (the build warns, since the MPE settings can then only be reached from the MPC's own menus). Ignored, with a note, for a plugin without MPE.",
+            "oneOf": [
+                {
+                    "const": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "page": {
+                            "description": "The page that holds the MPE page: its name or 0-based index. Default: the first page.",
+                            "oneOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1
+                                },
+                                {
+                                    "type": "integer",
+                                    "minimum": 0
+                                }
+                            ]
+                        },
+                        "button": {
+                            "description": "Where the 120 x 32 \"MPE\" button sits on that page: true (default, top right), false (no button: only for a full skin that opens the page some other way) or the button's top-left corner in pixels on the 1280 x 628 page.",
+                            "oneOf": [
+                                {
+                                    "type": "boolean"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "x": {
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 1160
+                                        },
+                                        "y": {
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 596
+                                        }
+                                    },
+                                    "additionalProperties": false
+                                }
+                            ]
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            ],
+            "examples": [
+                {
+                    "page": "OSC",
+                    "button": {
+                        "x": 1141,
+                        "y": 2
+                    }
+                },
+                false
+            ]
         }
     },
     "additionalProperties": false,
@@ -123,6 +187,13 @@
                     "type": "string",
                     "pattern": "\\.png$",
                     "description": "Optional PNG file name from the project's assets/ folder (build.py copies it into Plugin Skins/), drawn behind this page's controls over the background colour."
+                },
+                "art": {
+                    "type": "array",
+                    "description": "Optional pictures placed anywhere on the page, drawn in order over the background and under the controls.",
+                    "items": {
+                        "$ref": "#/definitions/art"
+                    }
                 },
                 "controls": {
                     "type": "array",
@@ -288,6 +359,97 @@
                     }
                 }
             ]
+        },
+        "art": {
+            "type": "object",
+            "description": "A picture on the page, over the background and under the controls: a still image, a film strip whose frame follows a parameter, or an animated film strip. Takes no touches.",
+            "required": [
+                "image",
+                "x",
+                "y",
+                "w",
+                "h"
+            ],
+            "properties": {
+                "image": {
+                    "type": "string",
+                    "pattern": "\\.png$",
+                    "description": "PNG file name from the project's assets/ folder. With frames: a vertical film strip, frame 0 at the top."
+                },
+                "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1280,
+                    "description": "Left edge on the 1280 x 628 page (slot columns start at 23, 343, 663, 983)."
+                },
+                "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 628,
+                    "description": "Top edge (slot rows start at 45, 196, 346, 497)."
+                },
+                "w": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Width in page pixels (x + w <= 1280)."
+                },
+                "h": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Height in page pixels (y + h <= 628)."
+                },
+                "param": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Parameter whose value picks the frame (one frame per choice for choice and bool parameters). Needs frames >= 2."
+                },
+                "frames": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Frames in the film strip. 2 or more with param or animated; omit for a still image."
+                },
+                "animated": {
+                    "type": "boolean",
+                    "description": "Cycle through the frames continuously instead of following a parameter."
+                },
+                "visibleWhen": {
+                    "type": "object",
+                    "description": "Show this picture only while a choice/bool parameter has a given value.",
+                    "required": [
+                        "param"
+                    ],
+                    "properties": {
+                        "param": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Name of the choice or bool parameter to test."
+                        },
+                        "choice": {
+                            "type": "string",
+                            "description": "The choice label that makes this control visible (e.g. \"Dual\"; for bool parameters \"Off\"/\"On\")."
+                        },
+                        "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Alternative to \"choice\": the 0-based choice index."
+                        }
+                    },
+                    "oneOf": [
+                        {
+                            "required": [
+                                "choice"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "index"
+                            ]
+                        }
+                    ],
+                    "additionalProperties": false
+                }
+            },
+            "additionalProperties": false
         }
     }
 }
