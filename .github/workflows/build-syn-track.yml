@@ -10,6 +10,7 @@ name: Build Syn Track
 # changes another plugin does not rebuild this one), or from the Run workflow button.
 on:
   push:
+    branches: ["**"]     # branches only: a release tag must not start this build
     paths:
       - ".github/workflows/build-syn-track.yml"
   workflow_dispatch:   # lets you press "Run workflow" from the Actions tab

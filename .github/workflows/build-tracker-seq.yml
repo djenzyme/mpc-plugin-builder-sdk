@@ -4,6 +4,7 @@ name: Build Tracker Seq
 # builds and validates it. To change the plugin, edit the file contents below.
 on:
   push:
+    branches: ["**"]     # branches only: a release tag must not start this build
     paths:
       - ".github/workflows/build-tracker-seq.yml"
   workflow_dispatch:   # lets you press "Run workflow" from the Actions tab
