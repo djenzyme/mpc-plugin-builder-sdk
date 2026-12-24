@@ -1,0 +1,462 @@
+{
+ "kit": {
+  "theme": "mpc-red",
+  "accent": "ffd4501f"
+ },
+ "qlinkGroups": "rows",
+ "style": {
+  "background": "ff36221a",
+  "accent": "ffd4501f",
+  "text": "ffffffff",
+  "muted": "ffe6cfae"
+ },
+ "pages": [
+  {
+   "name": "FARM",
+   "background": "page_farm.png",
+   "art": [
+    {
+     "image": "cow_hamish.png",
+     "x": 264,
+     "y": 161,
+     "w": 216,
+     "h": 173,
+     "param": "Herd Hamish",
+     "frames": 10
+    },
+    {
+     "image": "cow_clover.png",
+     "x": 615,
+     "y": 165,
+     "w": 202,
+     "h": 161,
+     "param": "Herd Clover",
+     "frames": 10
+    },
+    {
+     "image": "cow_barry.png",
+     "x": 3,
+     "y": 207,
+     "w": 338,
+     "h": 271,
+     "param": "Herd Barry",
+     "frames": 10
+    },
+    {
+     "image": "cow_daisy.png",
+     "x": 386,
+     "y": 227,
+     "w": 317,
+     "h": 253,
+     "param": "Herd Daisy",
+     "frames": 10
+    },
+    {
+     "image": "cow_mildred.png",
+     "x": 942,
+     "y": 215,
+     "w": 331,
+     "h": 265,
+     "param": "Herd Mildred",
+     "frames": 10
+    },
+    {
+     "image": "cow_dot.png",
+     "x": 687,
+     "y": 240,
+     "w": 302,
+     "h": 242,
+     "param": "Herd Dot",
+     "frames": 10
+    },
+    {
+     "image": "cow_daisy.png",
+     "x": 417,
+     "y": 127,
+     "w": 446,
+     "h": 357,
+     "param": "Solo Daisy",
+     "frames": 10
+    },
+    {
+     "image": "cow_barry.png",
+     "x": 417,
+     "y": 127,
+     "w": 446,
+     "h": 357,
+     "param": "Solo Barry",
+     "frames": 10
+    },
+    {
+     "image": "cow_hamish.png",
+     "x": 417,
+     "y": 127,
+     "w": 446,
+     "h": 357,
+     "param": "Solo Hamish",
+     "frames": 10
+    },
+    {
+     "image": "cow_clover.png",
+     "x": 417,
+     "y": 127,
+     "w": 446,
+     "h": 357,
+     "param": "Solo Clover",
+     "frames": 10
+    },
+    {
+     "image": "cow_dot.png",
+     "x": 417,
+     "y": 127,
+     "w": 446,
+     "h": 357,
+     "param": "Solo Dot",
+     "frames": 10
+    },
+    {
+     "image": "cow_mildred.png",
+     "x": 417,
+     "y": 127,
+     "w": 446,
+     "h": 357,
+     "param": "Solo Mildred",
+     "frames": 10
+    }
+   ],
+   "controls": [
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    {
+     "param": "Cows",
+     "widget": "switch"
+    },
+    {
+     "param": "Soloist",
+     "widget": "knob",
+     "overlay": "menu",
+     "visibleWhen": {
+      "param": "Cows",
+      "choice": "Solo"
+     }
+    },
+    {
+     "param": "Valley",
+     "widget": "knob"
+    },
+    {
+     "param": "Volume",
+     "widget": "fader"
+    }
+   ]
+  },
+  {
+   "name": "MOO",
+   "background": "page_moo.png",
+   "art": [
+    {
+     "image": "cow_hamish.png",
+     "x": 238,
+     "y": 319,
+     "w": 223,
+     "h": 179,
+     "param": "Herd Hamish",
+     "frames": 10
+    },
+    {
+     "image": "cow_clover.png",
+     "x": 634,
+     "y": 321,
+     "w": 216,
+     "h": 173,
+     "param": "Herd Clover",
+     "frames": 10
+    },
+    {
+     "image": "cow_barry.png",
+     "x": 15,
+     "y": 368,
+     "w": 310,
+     "h": 248,
+     "param": "Herd Barry",
+     "frames": 10
+    },
+    {
+     "image": "cow_daisy.png",
+     "x": 405,
+     "y": 376,
+     "w": 302,
+     "h": 242,
+     "param": "Herd Daisy",
+     "frames": 10
+    },
+    {
+     "image": "cow_mildred.png",
+     "x": 965,
+     "y": 370,
+     "w": 310,
+     "h": 248,
+     "param": "Herd Mildred",
+     "frames": 10
+    },
+    {
+     "image": "cow_dot.png",
+     "x": 702,
+     "y": 390,
+     "w": 288,
+     "h": 230,
+     "param": "Herd Dot",
+     "frames": 10
+    },
+    {
+     "image": "cow_daisy.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Daisy",
+     "frames": 10
+    },
+    {
+     "image": "cow_barry.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Barry",
+     "frames": 10
+    },
+    {
+     "image": "cow_hamish.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Hamish",
+     "frames": 10
+    },
+    {
+     "image": "cow_clover.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Clover",
+     "frames": 10
+    },
+    {
+     "image": "cow_dot.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Dot",
+     "frames": 10
+    },
+    {
+     "image": "cow_mildred.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Mildred",
+     "frames": 10
+    }
+   ],
+   "controls": [
+    {
+     "param": "Size",
+     "widget": "knob",
+     "polarity": "bipolar"
+    },
+    {
+     "param": "Mouth",
+     "widget": "knob"
+    },
+    {
+     "param": "Growl",
+     "widget": "knob"
+    },
+    {
+     "param": "Breath",
+     "widget": "knob"
+    },
+    {
+     "param": "Mmm",
+     "widget": "knob"
+    },
+    {
+     "param": "Swoop",
+     "widget": "knob"
+    },
+    {
+     "param": "Wobble",
+     "widget": "knob"
+    },
+    {
+     "param": "Tail",
+     "widget": "knob"
+    }
+   ]
+  },
+  {
+   "name": "PLAY",
+   "background": "page_play.png",
+   "art": [
+    {
+     "image": "cow_hamish.png",
+     "x": 238,
+     "y": 319,
+     "w": 223,
+     "h": 179,
+     "param": "Herd Hamish",
+     "frames": 10
+    },
+    {
+     "image": "cow_clover.png",
+     "x": 634,
+     "y": 321,
+     "w": 216,
+     "h": 173,
+     "param": "Herd Clover",
+     "frames": 10
+    },
+    {
+     "image": "cow_barry.png",
+     "x": 15,
+     "y": 368,
+     "w": 310,
+     "h": 248,
+     "param": "Herd Barry",
+     "frames": 10
+    },
+    {
+     "image": "cow_daisy.png",
+     "x": 405,
+     "y": 376,
+     "w": 302,
+     "h": 242,
+     "param": "Herd Daisy",
+     "frames": 10
+    },
+    {
+     "image": "cow_mildred.png",
+     "x": 965,
+     "y": 370,
+     "w": 310,
+     "h": 248,
+     "param": "Herd Mildred",
+     "frames": 10
+    },
+    {
+     "image": "cow_dot.png",
+     "x": 702,
+     "y": 390,
+     "w": 288,
+     "h": 230,
+     "param": "Herd Dot",
+     "frames": 10
+    },
+    {
+     "image": "cow_daisy.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Daisy",
+     "frames": 10
+    },
+    {
+     "image": "cow_barry.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Barry",
+     "frames": 10
+    },
+    {
+     "image": "cow_hamish.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Hamish",
+     "frames": 10
+    },
+    {
+     "image": "cow_clover.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Clover",
+     "frames": 10
+    },
+    {
+     "image": "cow_dot.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Dot",
+     "frames": 10
+    },
+    {
+     "image": "cow_mildred.png",
+     "x": 464,
+     "y": 340,
+     "w": 353,
+     "h": 282,
+     "param": "Solo Mildred",
+     "frames": 10
+    }
+   ],
+   "controls": [
+    {
+     "param": "Play",
+     "widget": "switch"
+    },
+    {
+     "param": "Length",
+     "widget": "knob"
+    },
+    {
+     "param": "Glide",
+     "widget": "knob"
+    },
+    {
+     "param": "Tune",
+     "widget": "knob",
+     "polarity": "bipolar"
+    },
+    {
+     "param": "Cast",
+     "widget": "switch"
+    },
+    {
+     "param": "Stray",
+     "widget": "knob"
+    },
+    {
+     "param": "Spread",
+     "widget": "knob"
+    },
+    {
+     "param": "Touch",
+     "widget": "knob"
+    }
+   ]
+  }
+ ]
+}

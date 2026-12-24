@@ -1,0 +1,42 @@
+name: Build Moozic
+run-name: "Like nothing you've ever herd"
+
+on:
+  push:
+    paths:
+      - ".github/workflows/build-moozic.yml"
+      - "plugins/Moozic/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Check
+        run: |
+          g++ -O2 -std=c++17 -w -Iframework -Iplugins/Moozic/src -o /tmp/screen plugins/Moozic/tests/screen.cpp
+          /tmp/screen
+      - name: Build, validate, make MPC folder
+        run: python tools/build.py plugins/Moozic
+      - name: Host simulator
+        run: |
+          .sdk-tools/host_sim plugins/Moozic/build/native/moozic.so test --seconds 3
+          .sdk-tools/host_sim plugins/Moozic/build/native/moozic.so test --notes 48,55,60,64 --playing
+      - name: Preview the screens
+        run: python tools/preview_ui.py plugins/Moozic
+      - name: Add README to the MPC folder
+        run: cp plugins/Moozic/README.md plugins/Moozic/build/*VST*/
+      - name: Upload MPC plugin folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Moozic-MPC
+          path: plugins/Moozic/build/*VST*
+          if-no-files-found: error

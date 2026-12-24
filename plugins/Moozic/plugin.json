@@ -1,0 +1,18 @@
+{
+  "name": "Moozic",
+  "manufacturer": "gltchsqnz",
+  "version": "1.2.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "GMoo",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/moozic-arm32.so",
+  "file64": "VST/moozic-arm64.so",
+  "description": "Like nothing you've ever herd",
+  "author": "gltchsqnz",
+  "url": "",
+  "license": "MIT"
+}
